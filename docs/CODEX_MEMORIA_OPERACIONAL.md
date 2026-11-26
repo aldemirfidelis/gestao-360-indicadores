@@ -1834,3 +1834,35 @@ Projetos acima.
   e horários no diretório protegido pre-ui-cleanup-20261117. Nenhum seed.
   Registro documental posterior não exige outro build: versão servida continua
   vinculada ao commit de código 8d1447f.
+
+## Card comercial do WhatsApp na landing (2026-11-26, publicado)
+
+- Pedido do usuário: levar o card de contato da demonstração para a landing,
+  incentivando visitantes a conhecer o produto e conversar com a equipe comercial.
+- Código publicado: commit `5e5d4de`, push em `main`, versão
+  `0.1.0+5e5d4ded`. Somente três arquivos da web alterados.
+- `PublicShell` exibe o convite nas páginas públicas; botão "Conversar no
+  WhatsApp" usa o número e a mensagem já configurados. Minimizar mantém o
+  botão redondo e guarda a preferência na sessão, com proteção para storage
+  bloqueado. Demonstração mantém seu card existente.
+- Cliques do card e do botão recolhido registrados nas estatísticas existentes;
+  rótulo "card de contato do site" no painel de visitantes. Sem API, schema ou
+  migration nova; nenhuma carga de exemplos.
+- Validação local: tsc da web, 18 testes de WhatsApp/visitantes e HTTP da landing
+  aprovados. Sem conferência visual: navegador de prévia indisponível na sessão.
+- Builds Docker de API/Web antecipados com o portal no ar; build da web aprovou
+  tipos, 99 páginas e dependências standalone. Cinco rotas da imagem final
+  testadas em container sem rede e sem banco, removido ao concluir.
+- Backup protegido: `db-backups/pre-whatsapp-20261126/g360-20261126-123019.dump`,
+  pg_restore --list com 4.216 entradas. SHA-256:
+  `89d7c23edccc074e8cecef52dadf639963ecb332ed0cbfbf3b3d4d9d2e6f5365`.
+  Retorno: `g360-api:rollback-pre-whatsapp-20261126` e Web equivalente.
+- `make deploy` de 12:34:20Z a 12:34:46Z (09:34 em São Paulo, 26 segundos).
+  API/Web/Postgres saudáveis, imagens em execução iguais às tags finais,
+  159 migrations em dia e zero erros de nível >= 50 no boot da API.
+- Pós-deploy: oito verificações HTTP aprovadas, versão no login, card e link
+  nas páginas públicas, health 200 e www 301. Logs e relatórios em
+  `/tmp/g360-whatsapp-release-20261126` na Vultr.
+- Arquivos e trecho anterior da memória da demonstração corporativa preservados
+  fora dos commits. Registro documental posterior não exige novo build;
+  a versão servida continua vinculada ao commit de código `5e5d4de`.
