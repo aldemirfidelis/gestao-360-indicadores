@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { PublicNavigation } from './public-navigation';
+import { WhatsAppButton } from './whatsapp-button';
 import './public-site.css';
 
 const footerGroups = [
@@ -82,6 +83,7 @@ export function PublicShell({ children }: { children: ReactNode }) {
           <span>Feito para conectar a gestão.</span>
         </div>
       </footer>
+      <WhatsAppButton />
     </div>
   );
 }

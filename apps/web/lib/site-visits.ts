@@ -264,6 +264,7 @@ const PLACE_LABEL: Record<string, string> = {
   home_hero: 'topo da página inicial',
   home_footer: 'chamada final da página inicial',
   floating_whatsapp_chat: 'botão flutuante do site',
+  landing_floating_card: 'card de contato do site',
   demo_floating_card: 'card da demonstração',
   demo_whatsapp_bubble: 'botão redondo da demonstração',
 };
