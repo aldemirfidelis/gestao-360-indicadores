@@ -1,9 +1,11 @@
 'use client';
 
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, ChevronDown, Menu, X } from 'lucide-react';
+import { ArrowRight, ChevronDown, Menu, MessageCircle, X } from 'lucide-react';
 import { BrandLogo } from '@/components/brand/brand-logo';
+import { CONTACT_PATH } from '@/lib/public-site';
 import { DemoLink } from './demo-link';
 
 const groups = [
@@ -65,6 +67,9 @@ export function PublicNavigation() {
   const [active, setActive] = useState<string | null>(null);
   const root = useRef<HTMLElement>(null);
   const mobileButton = useRef<HTMLButtonElement>(null);
+  // Na própria página de contato o formulário já está à vista: o botão some,
+  // como o de Demonstração faz na página dele.
+  const onContactPage = usePathname() === CONTACT_PATH;
   useEffect(() => {
     function close(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) {
@@ -152,6 +157,17 @@ export function PublicNavigation() {
           >
             Entrar
           </Link>
+          {!onContactPage && (
+            <Link
+              href={CONTACT_PATH}
+              className="public-button public-button-small public-button-navy public-button-contact"
+            >
+              <span>
+                Contato<span className="public-contact-long"> comercial</span>
+              </span>
+              <MessageCircle size={15} aria-hidden="true" />
+            </Link>
+          )}
           <DemoLink
             source="public_header"
             className="public-button public-button-small public-button-navy"
@@ -200,6 +216,9 @@ export function PublicNavigation() {
             onClick={() => setMobile(false)}
           >
             Entrar no sistema <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <Link className="public-mobile-login" href={CONTACT_PATH} onClick={() => setMobile(false)}>
+            Contato comercial <ArrowRight size={16} aria-hidden="true" />
           </Link>
           <Link
             className="public-mobile-login"

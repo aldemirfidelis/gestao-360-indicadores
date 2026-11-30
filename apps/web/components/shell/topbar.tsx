@@ -20,6 +20,7 @@ import {
 import { useAuth } from '@/components/auth/auth-provider';
 import { AccordionNavigation } from '@/components/shell/accordion-navigation';
 import { isActivePath, visibleAllNavSections } from '@/components/shell/navigation';
+import { DemoContactButton } from './demo-contact-card';
 import { NotificationsBell } from './notifications-bell';
 import { UserAvatar } from '@/components/communication/user-avatar';
 import { api } from '@/lib/api';
@@ -237,6 +238,7 @@ export function Topbar() {
             <Button variant="ghost" size="icon" className="h-9 w-9 text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]" onClick={logout} aria-label="Sair">
               <LogOut className="h-4 w-4" />
             </Button>
+            {user.isDemo && <DemoContactButton />}
             {profileOpen && (
               <div className="absolute right-0 top-11 z-50 w-[330px] border border-border bg-card p-4 text-foreground shadow-xl">
                 <div className="flex items-start gap-3 border-b border-border/60 pb-3">

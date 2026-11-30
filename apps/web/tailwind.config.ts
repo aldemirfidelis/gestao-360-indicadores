@@ -82,10 +82,16 @@ const config: Config = {
           from: { height: 'var(--radix-accordion-content-height)' },
           to: { height: '0' },
         },
+        // Brilho suave do botão "Contato comercial" da demonstração.
+        'contact-blink': {
+          '0%, 100%': { boxShadow: '0 0 0 0 rgb(96 165 250 / 0)', filter: 'brightness(1)' },
+          '50%': { boxShadow: '0 0 0 4px rgb(96 165 250 / 0.35)', filter: 'brightness(1.18)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
         'accordion-up': 'accordion-up 0.2s ease-out',
+        'contact-blink': 'contact-blink 2.4s ease-in-out infinite',
       },
     },
   },

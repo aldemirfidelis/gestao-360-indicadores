@@ -8,6 +8,7 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? DEFAULT_SITE_URL).r
 export const DEFAULT_OG_IMAGE = '/marketing/gestao360-social.png';
 /** Entrada pública na Empresa Demonstração, com sessão de consulta. */
 export const DEMO_PATH = '/demonstracao';
+export const CONTACT_PATH = '/contato';
 export const WHATSAPP_NUMBER = process.env.NEXT_PUBLIC_WHATSAPP_NUMBER ?? '5564981009108';
 export const WHATSAPP_MESSAGE =
   process.env.NEXT_PUBLIC_WHATSAPP_MESSAGE ??
