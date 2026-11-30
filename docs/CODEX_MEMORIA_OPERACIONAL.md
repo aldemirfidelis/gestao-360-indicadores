@@ -1909,3 +1909,74 @@ Projetos acima.
 - Arquivos e trecho anterior da memória da demonstração corporativa
   preservados fora dos commits. Registro documental posterior não exige novo
   build; a versão servida continua vinculada ao commit de código `d33955d`.
+
+## Revisão de segurança, uso e operação (2026-11-30, trabalho local)
+
+- Retomada da revisão geral de segurança e usabilidade solicitada pelo
+  usuário. As alterações continuam no checkout local. Preservar os arquivos e o
+  registro anterior da demonstração corporativa ao preparar uma publicação.
+- Sessões de empresa passaram a ser verificadas no servidor, com revogação
+  no logout, na troca de senha e no bloqueio de usuário. A renovação concilia
+  requisições simultâneas. Falhas temporárias permitem tentar novamente sem
+  descartar a sessão. O Prisma omite hashes por padrão. A mudança no schema
+  afeta apenas o gerador do cliente.
+- Login distingue recusa, limite de tentativas e falha temporária. Busca
+  distingue erro de consulta de ausência de resultados e permite nova
+  tentativa. Navegação com teclado e indicação da página atual. O rastreador
+  conserva a origem do referrer e os parâmetros de campanha permitidos,
+  substituindo identificadores de clique por sinais de atribuição.
+- Dependências de produção revisadas a partir do `pnpm audit --prod`.
+  Next.js em 15.5.29, atualizações no leitor de PDF, no SheetJS e nas
+  dependências HTTP da API. CI e imagens passam a configurar Node.js 22.
+  O build inclui a fonte Inter por meio da dependência instalada.
+- Backup valida o dump antes de disponibilizá-lo. CI inclui as suítes do
+  workspace e testes de empacotamento e backup. O script de publicação usa
+  o alias da Vultr e registra separadamente o status de cada execução.
+- Validação local: 51 testes do shared, 132 da web e 1.037 da API aprovados.
+  Passaram também os dois testes novos de limite de entrada e 21 testes
+  direcionados após a troca do Nodemailer. O backup passou com cenários
+  simulados de retenção, falhas e cópia externa. Os manifestos conferem com
+  o lockfile congelado, validado em diretório isolado.
+- Prisma Client gerado e schema validado. PostgreSQL 17 descartável aplicou
+  as 159 migrations desde o zero e confirmou omissão do hash, login,
+  renovação, logout e troca de senha. Base de teste removida ao concluir.
+- Build web no Windows aprovado com 99 páginas. API compilada em diretório
+  de teste e checagem de tipos completa da API e da web aprovada. Foram
+  aprovados 21 cenários Playwright no Chromium sobre o build local, com APIs
+  simuladas, incluindo login, recuperação de sessão, busca, navegação e
+  as telas em 1440 e 390 px. O empacotamento standalone Linux ainda precisa
+  ser verificado com Docker.
+- O registro npm passou de 1 alerta crítico e 52 altos para 0 críticos e
+  1 alto, além de 12 moderados e 10 baixos. O alerta alto restante é do
+  Zod 3 (GHSA-mrhx-c7xc-m3w5). A inspeção estrutural da API passou a incluir
+  os valores primitivos no limite de nós aplicado antes da validação.
+
+## Publicação da revisão de segurança, uso e operação (2026-11-30)
+
+- Usuário autorizou a publicação. Revisão no commit `b5d41e6`, com ajuste
+  da compilação no commit `461081b`, ambos enviados a `main`. Versão em
+  produção na Vultr `0.1.0+461081be`.
+- O primeiro build da API atingiu o limite do heap de 3.584 MB. O limite
+  de compilação passou a 6.144 MB no Dockerfile da API e no CI. As imagens
+  Linux foram construídas em tags candidatas com o portal no ar. A API foi
+  verificada em Node 22.23.5. A imagem web iniciou sem rede e passou em
+  seis rotas, incluindo a versão exibida no login.
+- Na primeira ativação, os serviços ficaram saudáveis, mas uma opção
+  inválida do curl bloqueou a checagem pública. O retorno automático à
+  versão `0.1.0+d33955d7` foi confirmado. A checagem foi corrigida e as
+  mesmas imagens candidatas foram reativadas.
+- Backup da ativação final em
+  `db-backups/pre-review-461081be-retry/g360-20261130-190543.dump`, com
+  5.993.399 bytes e modo 600. A leitura integral pelo pg_restore e o
+  catálogo com 4.216 entradas passaram. SHA-256
+  `61e7a267c2c10022e52b7a8ea9f17377f40d4c8f0676c1264394bd4431f51913`.
+  Tags de retorno `g360-api:rollback-pre-461081be` e
+  `g360-web:rollback-pre-461081be`.
+- A troca final ocorreu das 16:05:45 às 16:06:07 em São Paulo. Imagens em
+  execução conferiram com as candidatas. API, web e Postgres saudáveis, 159
+  migrations em dia e zero eventos de erro no boot da API. Home, login,
+  módulos, contato, demonstração e health responderam 200. `/api/auth/me`
+  sem sessão respondeu 401. Versão confirmada no login às 16:06:10.
+- Logs protegidos em `/tmp/g360-review-release-461081be` na Vultr. O
+  registro documental é posterior à versão servida. Os arquivos e o trecho
+  anterior da memória da demonstração corporativa ficaram fora dos commits.
