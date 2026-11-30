@@ -31,8 +31,8 @@ restart-api: ## Reinicia so a API
 restart-web: ## Reinicia so o Web
 	$(COMPOSE) restart web
 
-restart-caddy: ## Reinicia so o Caddy (recarrega Caddyfile)
-	$(COMPOSE) restart caddy
+restart-caddy: ## Recria so o Caddy para reler o arquivo montado
+	$(COMPOSE) up -d --no-deps --force-recreate caddy
 
 logs: ## Tail de todos os logs
 	$(COMPOSE) logs -f --tail=100
@@ -70,9 +70,8 @@ shell-api: ## Shell dentro do container API
 shell-web: ## Shell dentro do container Web
 	$(COMPOSE) exec web sh
 
-clean: ## Remove imagens nao utilizadas
-	docker image prune -af
-	docker volume prune -f
+clean: ## Remove imagens sem tag do projeto
+	docker image prune -f --filter "label=com.docker.compose.project=gestao-360-indicadores"
 
 stats: ## Mostra uso de CPU/RAM dos containers
 	docker stats --no-stream

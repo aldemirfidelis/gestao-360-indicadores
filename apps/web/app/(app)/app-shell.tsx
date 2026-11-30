@@ -30,7 +30,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   if (loading) {
     return (
       <div className="enterprise-shell grid min-h-screen place-items-center text-sm text-muted-foreground">
-        <div className="border border-border/60 bg-card px-5 py-4">Carregando Gestão 360...</div>
+        <div role="status" className="border border-border/60 bg-card px-5 py-4">Carregando Gestão 360...</div>
       </div>
     );
   }
@@ -46,12 +46,15 @@ export function AppShell({ children }: { children: ReactNode }) {
   return (
         <Vision360Provider>
           <div className="enterprise-shell flex h-screen overflow-hidden">
+            <a className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-4 focus:py-2 focus:text-foreground" href="#conteudo-principal">
+              Ir para o conteúdo
+            </a>
             <Sidebar />
             <div className="flex min-w-0 flex-1 flex-col">
               <Topbar />
               <PortalAnnouncements />
               {user.isDemo && <div className="border-b bg-sky-50 px-4 py-2 text-sm text-sky-900">Empresa Demonstração · Dados fictícios · Acesso somente para consulta</div>}
-              <main className="flex-1 overflow-y-auto px-4 py-4 pb-24 sm:px-5 lg:px-6 lg:py-5">
+              <main id="conteudo-principal" tabIndex={-1} className="flex-1 overflow-y-auto px-4 py-4 pb-24 sm:px-5 lg:px-6 lg:py-5">
                 <PortalRouteGate>
                   {routePerms ? (
                     <RoutePermissionGate permissions={routePerms}>{children}</RoutePermissionGate>

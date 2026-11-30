@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 
 // Navegador mínimo (armazenamento, visibilidade, sendBeacon) e relógio controlado, montados
 // antes de carregar o rastreador.
@@ -19,7 +19,7 @@ g.document = {
 };
 g.addEventListener = g.document.addEventListener;
 g.removeEventListener = g.document.removeEventListener;
-g.location = { pathname: '/', search: '?utm_source=linkedin' };
+g.location = { pathname: '/', search: '?utm_source=linkedin&email=visitante%40exemplo.test' };
 g.screen = { width: 1920, height: 1080 };
 Object.defineProperty(globalThis, 'navigator', {
   configurable: true,
@@ -59,7 +59,7 @@ describe('rastreador no navegador', () => {
     expect(steps(batch)).toEqual(['page_view:/', 'demo_click:/', 'demo_start:/', 'demo_page:/meu-dia', 'demo_page:/indicators/:id']);
     expect(batch.activeMs).toBe(60_000);
     expect(batch.demoMs).toBe(40_000);
-    expect(batch.context).toMatchObject({ entryPath: '/?utm_source=linkedin', referrer: 'https://www.google.com/search?q=bsc', screen: '1920x1080' });
+    expect(batch.context).toMatchObject({ entryPath: '/?utm_source=linkedin', referrer: 'https://www.google.com', screen: '1920x1080' });
     expect(tracker.currentVisitId()).toBeUndefined();
     detach();
   });
@@ -96,5 +96,41 @@ describe('rastreador no navegador', () => {
     expect(tracker.trackingBlocked()).toBe(true);
     tracker.setTrackingDisabled(false);
     expect(tracker.trackingBlocked()).toBe(false);
+  });
+
+  it('respeita a preferência nesta aba quando o navegador bloqueia a gravação', async () => {
+    const write = vi.spyOn(g.localStorage, 'setItem').mockImplementation(() => { throw new Error('Storage bloqueado'); });
+    try {
+      tracker.setTrackingDisabled(true);
+      tracker.setTrackingMode('site');
+      tracker.trackPage('/');
+      tracker.setTrackingMode('off');
+      expect(tracker.trackingBlocked()).toBe(true);
+      expect(await batches()).toHaveLength(0);
+    } finally {
+      write.mockRestore();
+      tracker.setTrackingDisabled(false);
+    }
+  });
+
+  it('limpa a origem e os parâmetros de uma visita salva pela versão anterior', async () => {
+    const legacy = {
+      id: '8da06587-466b-4e15-82fa-1dfab70175af', lastAt: now,
+      activeMs: 0, maxScrollPct: 0,
+      context: {
+        entryPath: '/modulos?gclid=identificador&utm_campaign=teste&email=visitante',
+        referrer: 'https://site.test/pessoa?nome=visitante',
+      },
+    };
+    store.set('g360.site.visit', JSON.stringify(legacy));
+    vi.resetModules();
+    const reloaded = await import('./site-analytics');
+    reloaded.setTrackingMode('site');
+    reloaded.trackPage('/modulos');
+    reloaded.setTrackingMode('off');
+    const [batch] = await batches();
+    expect(batch.visitId).toBe(legacy.id);
+    expect(batch.context).toMatchObject({ entryPath: '/modulos?gclid=1&utm_campaign=teste', referrer: 'https://site.test' });
+    expect(JSON.parse(store.get('g360.site.visit')!).context).toEqual(batch.context);
   });
 });

@@ -1,6 +1,7 @@
 import bundleAnalyzer from '@next/bundle-analyzer';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const withBundleAnalyzer = bundleAnalyzer({
   enabled: process.env.ANALYZE === 'true',
@@ -37,11 +38,13 @@ const nextConfig = {
   // Necessário porque @g360/shared e workspace local em TypeScript
   transpilePackages: ['@g360/shared'],
   // Saída self-contained para Docker (gera .next/standalone com server.js)
-  output: 'standalone',
+  // O pnpm usa junctions absolutas no Windows. O pacote portável é gerado
+  // no Linux/Docker; o build nativo Windows roda com next start.
+  output: process.platform === 'win32' ? undefined : 'standalone',
   // Next 15: outputFileTracingRoot saiu de `experimental` para top-level.
   // Em monorepo, indica para o Next rastrear arquivos a partir da raiz
   // para que .next/standalone inclua o packages/shared.
-  outputFileTracingRoot: new URL('../../', import.meta.url).pathname,
+  outputFileTracingRoot: fileURLToPath(new URL('../../', import.meta.url)),
   // Esconde o header "X-Powered-By: Next.js" (reduz fingerprinting).
   poweredByHeader: false,
   // Cabecalhos de seguranca aplicados a todas as respostas servidas pelo Next.

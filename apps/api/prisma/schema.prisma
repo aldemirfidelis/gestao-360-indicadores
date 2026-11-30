@@ -4,6 +4,7 @@
 
 generator client {
   provider      = "prisma-client-js"
+  previewFeatures = ["omitApi"]
   // native: para dev local (macOS/Windows/Linux glibc)
   // linux-musl-openssl-3.0.x: para imagens Alpine usadas no Docker/DigitalOcean
   // debian-openssl-3.0.x: para buildpacks DO (caso opte por buildpack)

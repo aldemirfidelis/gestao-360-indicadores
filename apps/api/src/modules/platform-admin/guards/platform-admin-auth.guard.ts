@@ -60,8 +60,9 @@ export class PlatformAdminAuthGuard implements CanActivate {
     if (
       !session ||
       session.revokedAt ||
-      session.expiresAt < new Date() ||
+      session.expiresAt <= new Date() ||
       !session.user ||
+      session.user.id !== payload.sub ||
       session.user.deletedAt ||
       session.user.status !== 'ACTIVE'
     ) {

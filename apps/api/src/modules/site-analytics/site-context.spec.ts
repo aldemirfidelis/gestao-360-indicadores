@@ -70,13 +70,13 @@ describe('brazilUf', () => {
 
 describe('cleanReferrer e parseEntry', () => {
   it('guarda a origem sem parâmetros', () => {
-    expect(cleanReferrer('https://www.google.com/search?q=gestao360')).toEqual({ referrer: 'https://www.google.com/search', host: 'google.com' });
+    expect(cleanReferrer('https://www.google.com/search?q=gestao360')).toEqual({ referrer: 'https://www.google.com', host: 'google.com' });
     expect(cleanReferrer('android-app://com.google.android.gm/')).toEqual({ referrer: null, host: null });
     expect(cleanReferrer('nada')).toEqual({ referrer: null, host: null });
   });
 
   it('lê as utm e tira os identificadores de clique', () => {
-    const e = parseEntry('/?utm_source=linkedin&utm_campaign=bsc-outubro&fbclid=IwAR0abc');
+    const e = parseEntry('/?utm_source=linkedin&utm_campaign=bsc-outubro&fbclid=IwAR0abc&email=visitante%40exemplo.test');
     expect(e).toMatchObject({ path: '/?utm_source=linkedin&utm_campaign=bsc-outubro', utmSource: 'linkedin', utmCampaign: 'bsc-outubro', metaClick: true, googleClick: false });
     expect(parseEntry('/demonstracao?gclid=xyz').path).toBe('/demonstracao');
   });

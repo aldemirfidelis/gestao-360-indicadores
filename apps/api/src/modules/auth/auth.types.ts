@@ -2,6 +2,8 @@ import { UserRoleEnum } from '@prisma/client';
 
 export interface AuthPayload {
   sub: string;
+  /** Identifica a sessão persistida. Demonstrações e JWTs anteriores não têm este campo. */
+  sessionId?: string;
   email: string;
   name: string;
   role: UserRoleEnum;

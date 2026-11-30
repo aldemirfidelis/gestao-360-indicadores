@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsDate, IsIn, IsInt, IsObject, IsOptional, IsString, IsUUID, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { SITE_EVENT_TYPES, type SiteEventType } from '@g360/shared';
 
 class SiteEventDto {
@@ -72,6 +72,7 @@ export class SiteEventsDto {
   @IsInt()
   sentAt!: number;
 
+  @IsObject()
   @ValidateNested()
   @Type(() => VisitContextDto)
   context!: VisitContextDto;

@@ -12,14 +12,16 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/auth/auth-provider';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { fetchTenantBranding, type TenantBranding } from '@/lib/tenant';
-import Link from 'next/link';
+import { ApiError } from '@/lib/api';
 
 // Login aceita e-mail, CPF (11 dígitos, com ou sem máscara) ou matrícula — o
 // backend resolve o identificador (auth.service.ts). Não usar z.string().email()
 // nem <input type="email">: ambos bloqueiam CPF antes de chegar no servidor.
 const schema = z.object({
-  email: z.string().min(1, 'Informe seu e-mail, CPF ou matrícula.'),
-  password: z.string().min(6, 'Mínimo de 6 caracteres.'),
+  email: z.string().trim().min(1, 'Informe seu e-mail, CPF ou matrícula.')
+    .min(3, 'O identificador precisa ter pelo menos 3 caracteres.')
+    .max(255, 'O identificador pode ter até 255 caracteres.'),
+  password: z.string().min(1, 'Informe sua senha.'),
 });
 
 type Form = z.infer<typeof schema>;
@@ -31,6 +33,7 @@ export default function LoginPage() {
   const displayVersion = `v${semver}`;
   const versionTooltip = commitHash ? `Versão completa: ${semver}+${commitHash}` : `Versão: ${semver}`;
   const [busy, setBusy] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [tenant, setTenant] = useState<TenantBranding | null>(null);
   // Sem credenciais pré-preenchidas: a demonstração não tem mais acesso aberto,
   // é liberada por solicitação em /demonstracao.
@@ -46,18 +49,27 @@ export default function LoginPage() {
 
   const onSubmit = async (data: Form) => {
     setBusy(true);
+    setLoginError('');
     try {
       await login(data.email, data.password);
       toast.success('Bem-vindo de volta!');
     } catch (err) {
-      toast.error('Credenciais inválidas.');
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        setLoginError('Acesso recusado. Confira os dados de entrada e o endereço da sua empresa.');
+      } else if (err instanceof ApiError && err.status === 429) {
+        setLoginError('Muitas tentativas de acesso. Aguarde alguns minutos antes de tentar novamente.');
+      } else if (err instanceof ApiError && err.status >= 500) {
+        setLoginError('O serviço de acesso está temporariamente indisponível. Tente novamente em instantes.');
+      } else {
+        setLoginError('Não foi possível conectar ao portal. Verifique sua conexão e tente novamente.');
+      }
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr] bg-[#030712] overflow-hidden">
+    <main className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr] bg-[#030712] overflow-hidden">
       {/* Painel Esquerdo: Marketing Pitch & Visual Premium */}
       <div className="relative hidden overflow-hidden lg:flex lg:flex-col lg:justify-center lg:p-16 border-r border-slate-900">
         {/* Glowing gradients & Mesh effect */}
@@ -117,19 +129,23 @@ export default function LoginPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="p-0 pt-6">
-                <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-5">
+                <form onSubmit={form.handleSubmit(onSubmit)} onChange={() => setLoginError('')} className="space-y-5">
                   <div className="space-y-2">
                     <Label htmlFor="email" className="text-slate-300 text-xs font-semibold uppercase tracking-wider">E-mail, CPF ou matrícula</Label>
                     <Input
                       id="email"
                       type="text"
                       autoComplete="username"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      aria-invalid={!!form.formState.errors.email}
+                      aria-describedby={form.formState.errors.email ? 'email-error' : undefined}
                       {...form.register('email')}
                       className="h-11 bg-slate-950/60 border-slate-800 text-white placeholder:text-slate-600 focus-visible:ring-cyan-500/20 focus-visible:border-cyan-500 rounded-xl"
                       placeholder="nome@empresa.com ou CPF"
                     />
                     {form.formState.errors.email && (
-                      <p className="text-xs text-red-400 mt-1">{form.formState.errors.email.message}</p>
+                      <p id="email-error" className="text-xs text-red-400 mt-1">{form.formState.errors.email.message}</p>
                     )}
                   </div>
                   <div className="space-y-2">
@@ -140,14 +156,17 @@ export default function LoginPage() {
                       id="password"
                       type="password"
                       autoComplete="current-password"
+                      aria-invalid={!!form.formState.errors.password}
+                      aria-describedby={form.formState.errors.password ? 'password-error' : undefined}
                       {...form.register('password')}
                       className="h-11 bg-slate-950/60 border-slate-800 text-white placeholder:text-slate-600 focus-visible:ring-cyan-500/20 focus-visible:border-cyan-500 rounded-xl"
                       placeholder="••••••••"
                     />
                     {form.formState.errors.password && (
-                      <p className="text-xs text-red-400 mt-1">{form.formState.errors.password.message}</p>
+                      <p id="password-error" className="text-xs text-red-400 mt-1">{form.formState.errors.password.message}</p>
                     )}
                   </div>
+                  {loginError && <p role="alert" className="text-sm text-red-400">{loginError}</p>}
                   <Button
                     type="submit"
                     disabled={busy}
@@ -160,10 +179,6 @@ export default function LoginPage() {
             </Card>
 
             <div className="space-y-2 text-center text-xs text-slate-500">
-              <p>
-                É candidato?{' '}
-                .
-              </p>
               <p>
                 Dúvidas sobre o acesso? <a href="/suporte#formulario" className="text-cyan-400 hover:underline">Fale com o suporte</a>.
               </p>
@@ -193,6 +208,6 @@ export default function LoginPage() {
           </nav>
         </footer>
       </div>
-    </div>
+    </main>
   );
 }

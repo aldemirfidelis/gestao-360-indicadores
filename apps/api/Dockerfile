@@ -1,12 +1,12 @@
 # syntax=docker/dockerfile:1.7
 # =====================================================
 # Dockerfile da API NestJS (Gestão 360)
-# - Multi-stage com node:20-alpine
+# - Multi-stage com Node.js 22
 # - Compativel com pnpm workspaces e Prisma (Postgres local da droplet em prod)
 # - Roda migrate deploy + start no entrypoint
 # =====================================================
 
-ARG NODE_VERSION=20.17-alpine
+ARG NODE_VERSION=22-alpine
 
 FROM node:${NODE_VERSION} AS base
 ENV PNPM_HOME="/pnpm" \

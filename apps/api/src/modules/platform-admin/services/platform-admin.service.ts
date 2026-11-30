@@ -8,6 +8,7 @@ import { isModuleEffectivelyActive } from '../platform-admin.access';
 import { alwaysOnModuleCodes, BUSINESS_MODULES, businessModuleMembers, expandPlanModules, nonBlockableModuleCodes } from '../../portal-admin/business-modules';
 import { prepareTenantFields } from '../../../common/tenant-fields';
 import { resolveSmtpConfig, buildTransport, smtpFrom } from '../../../common/smtp';
+import { revokeActiveSessions } from '../../auth/revoke-sessions';
 
 
 const BLOCKED_MODULE_STATUSES = ['BLOQUEADO', 'SUSPENSO', 'BLOCKED', 'SUSPENDED'];
@@ -826,6 +827,7 @@ export class PlatformAdminService {
         status,
         active: status === 'ACTIVE',
         blockedAt: status === 'BLOCKED' ? new Date() : null,
+        refreshTokens: status === 'ACTIVE' ? undefined : revokeActiveSessions(),
       },
     });
     await this.audit.record({

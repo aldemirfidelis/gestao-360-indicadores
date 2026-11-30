@@ -28,12 +28,12 @@ export class StructuralHardeningPipe implements PipeTransform {
   }
 
   private inspect(value: unknown, depth: number, state: { nodes: number }): void {
+    if (++state.nodes > MAX_TOTAL_NODES) {
+      throw new BadRequestException('Payload rejeitado: estrutura grande demais.');
+    }
     if (value === null || typeof value !== 'object') return;
     if (depth > MAX_DEPTH) {
       throw new BadRequestException('Payload rejeitado: estrutura profunda demais.');
-    }
-    if (++state.nodes > MAX_TOTAL_NODES) {
-      throw new BadRequestException('Payload rejeitado: estrutura grande demais.');
     }
 
     if (Array.isArray(value)) {

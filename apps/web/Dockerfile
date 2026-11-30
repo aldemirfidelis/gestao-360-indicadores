@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1.7
 # =====================================================
-# Dockerfile do Frontend Next.js 14 (Gestão 360)
+# Dockerfile do Frontend Next.js 15 (Gestão 360)
 # - Multi-stage com output standalone
 # - Compativel com pnpm workspaces
 # =====================================================
 
-ARG NODE_VERSION=20.17-alpine
+ARG NODE_VERSION=22-alpine
 
 FROM node:${NODE_VERSION} AS base
 ENV PNPM_HOME="/pnpm" \
@@ -70,7 +70,7 @@ RUN addgroup --system --gid 1001 nodejs \
 COPY --from=build --chown=nextjs:nodejs /app/apps/web/.next/standalone ./
 COPY --from=build --chown=nextjs:nodejs /app/apps/web/.next/static ./apps/web/.next/static
 COPY --from=build --chown=nextjs:nodejs /app/apps/web/public-active ./apps/web/public
-COPY --chown=nextjs:nodejs scripts ./scripts
+COPY --chown=nextjs:nodejs scripts/indexnow-submit.mjs ./scripts/
 
 # Verifica dependencias dentro da imagem isolada, sem resolver node_modules
 # do host de build. Falhas de empacotamento abortam antes de publicar a imagem.

@@ -53,6 +53,39 @@ export function normalizeSitePath(raw: string | null | undefined): string | null
   return `/${segments.join('/')}`;
 }
 
+/** Conserva as campanhas e, durante o transporte, apenas a presença do clique. */
+export function siteEntryPath(raw: string, includeClickSource = false): string {
+  if (!raw.startsWith('/') || raw.startsWith('//')) return '/';
+  try {
+    const url = new URL(raw, 'https://site.invalid');
+    if (url.origin !== 'https://site.invalid') return '/';
+    const params = new URLSearchParams();
+    // Envia os sinais de atribuição antes das campanhas, pois há limite no tamanho do lote.
+    if (includeClickSource) {
+      if (['gclid', 'gbraid', 'wbraid'].some((key) => url.searchParams.has(key))) params.set('gclid', '1');
+      if (url.searchParams.has('fbclid')) params.set('fbclid', '1');
+    }
+    for (const key of ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']) {
+      const value = url.searchParams.get(key)?.trim().slice(0, 120);
+      if (value) params.set(key, value);
+    }
+    const query = params.toString();
+    return (normalizeSitePath(url.pathname) ?? '/') + (query ? `?${query}` : '');
+  } catch {
+    return '/';
+  }
+}
+
+export function siteReferrerOrigin(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.origin : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Área da demonstração ("/monthly-results/:id" → "monthly-results"); null fora das rotas da demo. */
 export function demoAreaOf(raw: string | null | undefined): string | null {
   const path = normalizeSitePath(raw);

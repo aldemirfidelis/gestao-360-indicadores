@@ -1,10 +1,9 @@
 'use client';
-import { isProductRouteActive } from '@g360/shared';
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, clearTokens, getAccessToken, setTokens } from '@/lib/api';
+import { ApiError, api, clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/api';
 import {
   SUPER_ADMIN_ONLY_PERMISSION,
   canAccess,
@@ -44,19 +43,27 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx | null>(null);
 
-const PUBLIC_PATHS = ['/', '/login'];
-const PUBLIC_PREFIXES = ['/platform-admin', '/portal-seguranca'];
+const PUBLIC_PATHS = [...authPublicRoutes, '/login', '/platform-admin', '/portal-seguranca'];
 const PLATFORM_ACCESS_KEY = 'g360.platformAdmin.accessToken';
+
+function currentSession() {
+  // A demonstração tem apenas o token de acesso; as outras sessões podem renová-lo.
+  return getRefreshToken() || getAccessToken();
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [profileUnavailable, setProfileUnavailable] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
   const queryClient = useQueryClient();
+  const publicPath = PUBLIC_PATHS.some(route => pathname === route || pathname.startsWith(`${route}/`));
 
-  const refreshUser = async () => {
-    const profile = await api<AuthUser & { sub?: string }>('/auth/me');
+  const refreshUser = async (signal?: AbortSignal) => {
+    const session = currentSession();
+    const profile = await api<AuthUser & { sub?: string }>('/auth/me', { signal });
+    if (signal?.aborted || !session || currentSession() !== session) return null;
     const normalized = { ...profile, id: profile.sub ?? profile.id, permissions: profile.permissions ?? [] };
     setUser((current) => {
       if (current && !sameAuthScope(current, normalized)) {
@@ -68,31 +75,32 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   useEffect(() => {
-    const token = getAccessToken();
-    if (!token) {
+    const session = currentSession();
+    if (!session) {
       setLoading(false);
-      const isPublicPath = authPublicRoutes.some((route) => {
-        if (route === '/') return pathname === '/';
-        return pathname === route || pathname.startsWith(`${route}/`);
-      });
-      if (!isPublicPath && !PUBLIC_PREFIXES.some((prefix) => pathname.startsWith(prefix))) {
-        router.replace('/login');
-      }
       return;
     }
-    refreshUser()
-      .catch(() => {
-        clearTokens();
-        queryClient.clear();
-        router.replace('/login');
+    const controller = new AbortController();
+    refreshUser(controller.signal)
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || session !== currentSession()) return;
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          clearTokens();
+          setUser(null);
+        } else {
+          setProfileUnavailable(true);
+        }
       })
-      .finally(() => setLoading(false));
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => {
+    if (!loading && !profileUnavailable && !publicPath && !user) router.replace('/login');
+  }, [loading, profileUnavailable, publicPath, user, router]);
+
   const login = async (email: string, password: string) => {
-    queryClient.clear();
-    setUser(null);
     // Host de origem: permite ao backend validar que o usuário pertence à empresa
     // do subdomínio/domínio acessado (multi-tenant por host).
     const host = typeof window !== 'undefined' ? window.location.host : undefined;
@@ -102,8 +110,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: AuthUser;
     }>('/auth/login', { method: 'POST', json: { email, password, host } });
     setTokens(out.accessToken, out.refreshToken);
+    setProfileUnavailable(false);
     queryClient.clear();
-    const profile = await refreshUser();
+    const profile = out.user;
+    setUser(profile);
     // Super Admin escolhe qual empresa administrar antes de entrar.
     if (profile?.role === 'SUPER_ADMIN') {
       router.replace('/selecionar-empresa');
@@ -120,7 +130,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let preferredLanding: string | null = null;
     if (canAccess(profile, ['myday:view'])) {
       try {
-        const pref: any = await api('/my-day/preferences');
+        const pref = await api<{ landingPage?: string }>('/my-day/preferences');
         if (pref?.landingPage && typeof pref.landingPage === 'string' && pref.landingPage.startsWith('/')) {
           preferredLanding = pref.landingPage;
         }
@@ -128,7 +138,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         /* usa a primeira rota acessível */
       }
     }
-    router.replace(defaultLandingFor(profile, preferredLanding));
+    if (currentSession() === out.refreshToken) router.replace(defaultLandingFor(profile, preferredLanding));
   };
 
   const loginDemo = async () => {
@@ -144,6 +154,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     queryClient.clear();
     clearTokens(); // Não herdar o refresh token de uma sessão administrativa.
     setTokens(out.accessToken, out.refreshToken);
+    setProfileUnavailable(false);
     setUser(out.user);
     router.replace('/meu-dia');
   };
@@ -157,11 +168,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const logout = async () => {
+    const session = currentSession();
     try {
-      await api('/auth/logout', { method: 'POST', json: { refreshToken: null } });
+      await api('/auth/logout', { method: 'POST', json: { refreshToken: getRefreshToken() } });
     } catch {
       /* no-op */
     }
+    if (session !== currentSession()) return;
     clearTokens();
     queryClient.clear();
     setUser(null);
@@ -184,6 +197,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const granted = new Set(user.permissions ?? []);
     return required.some((permission) => granted.has(permission) || granted.has(`${permission.split(':')[0]}:manage`));
   };
+
+  if (profileUnavailable && !publicPath) {
+    return (
+      <main className="grid min-h-screen place-content-center gap-3 p-6 text-center">
+        <p role="alert">Não foi possível carregar seu perfil.</p>
+        <button type="button" className="underline" onClick={() => window.location.reload()}>Tentar novamente</button>
+      </main>
+    );
+  }
 
   return <Ctx.Provider value={{ user, loading, hasPermission, login, loginDemo, logout, refreshUser, switchCompany }}>{children}</Ctx.Provider>;
 }

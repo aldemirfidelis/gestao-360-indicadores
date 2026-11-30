@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { UserCreateInput, formatQuantity, isProductPermissionActive } from '@g360/shared';
 import { Prisma, UserAccessStatus, UserRoleEnum } from '@prisma/client';
 import { DEFAULT_PROFILES, PERMISSION_CATALOG } from './permission-catalog';
+import { revokeActiveSessions } from '../auth/revoke-sessions';
 
 type UserAdminCreateInput = UserCreateInput & {
   branchId?: string | null;
@@ -157,7 +158,8 @@ export class UsersService implements OnApplicationBootstrap {
     if (input.role === UserRoleEnum.SUPER_ADMIN && !actorIsSuperAdmin) {
       throw new ForbiddenException('Somente um Super Admin pode atribuir o papel SUPER_ADMIN.');
     }
-    const exists = await this.prisma.user.findUnique({ where: { email: input.email } });
+    const email = input.email.toLowerCase();
+    const exists = await this.prisma.user.findUnique({ where: { email } });
     if (exists) throw new ConflictException('Email já cadastrado');
     const rounds = parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10);
     const hash = await bcrypt.hash(input.password, rounds);
@@ -166,7 +168,7 @@ export class UsersService implements OnApplicationBootstrap {
     return this.prisma.user.create({
       data: {
         companyId: input.companyId,
-        email: input.email.toLowerCase(),
+        email,
         name: input.name,
         passwordHash: hash,
         role: input.role,
@@ -190,7 +192,11 @@ export class UsersService implements OnApplicationBootstrap {
     }
     return this.prisma.user.update({
       where: { id },
-      data: { active, status: active ? UserAccessStatus.ACTIVE : UserAccessStatus.INACTIVE },
+      data: {
+        active,
+        status: active ? UserAccessStatus.ACTIVE : UserAccessStatus.INACTIVE,
+        refreshTokens: active ? undefined : revokeActiveSessions(),
+      },
     });
   }
 
@@ -256,6 +262,9 @@ export class UsersService implements OnApplicationBootstrap {
     if (input.password) {
       const rounds = parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10);
       data.passwordHash = await bcrypt.hash(input.password, rounds);
+    }
+    if (input.password || input.active === false || (input.status && input.status !== UserAccessStatus.ACTIVE)) {
+      data.refreshTokens = revokeActiveSessions();
     }
 
     return this.prisma.user.update({ where: { id }, data });
@@ -332,7 +341,7 @@ export class UsersService implements OnApplicationBootstrap {
     }
     return this.prisma.user.update({
       where: { id },
-      data: { deletedAt: new Date(), active: false, status: UserAccessStatus.INACTIVE },
+      data: { deletedAt: new Date(), active: false, status: UserAccessStatus.INACTIVE, refreshTokens: revokeActiveSessions() },
     });
   }
 

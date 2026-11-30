@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { LockKeyhole, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -11,23 +12,27 @@ import { platformAdminApi, setPlatformAdminTokens } from '@/lib/platform-admin-a
 
 export default function PlatformAdminLoginPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
+    setError('');
     try {
       const out = await platformAdminApi<{ accessToken: string; refreshToken: string }>('/auth/login', {
         method: 'POST',
         json: { email, password },
       });
       setPlatformAdminTokens(out.accessToken, out.refreshToken);
+      queryClient.clear();
       toast.success('Portal Administrativo Global conectado');
       router.replace('/platform-admin');
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Credenciais inválidas');
+      setError(err instanceof TypeError ? 'Não foi possível conectar ao portal. Verifique sua conexão e tente novamente.' : err instanceof Error ? err.message : 'Não foi possível entrar no portal.');
     } finally {
       setBusy(false);
     }
@@ -56,7 +61,7 @@ export default function PlatformAdminLoginPage() {
         </section>
 
         <section className="flex items-center justify-center p-6">
-          <form onSubmit={submit} className="w-full max-w-sm border border-white/12 bg-white p-6 text-foreground shadow-sm">
+          <form onSubmit={submit} onChange={() => setError('')} className="w-full max-w-sm border border-border bg-card p-6 text-card-foreground shadow-sm">
             <div className="mb-6 flex items-center gap-3">
               <div className="grid h-9 w-9 place-items-center border bg-foreground text-background">
                 <LockKeyhole className="h-4 w-4" />
@@ -69,12 +74,13 @@ export default function PlatformAdminLoginPage() {
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="platform-email">E-mail interno</Label>
-                <Input id="platform-email" type="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} />
+                <Input id="platform-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="platform-password">Senha</Label>
-                <Input id="platform-password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} />
+                <Input id="platform-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
               </div>
+              {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
               <Button className="w-full" disabled={busy}>
                 {busy ? 'Validando...' : 'Entrar'}
               </Button>

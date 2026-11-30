@@ -1,7 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { describe, expect, it, vi } from 'vitest';
 import { SiteAnalyticsService } from './site-analytics.service';
+import { SiteEventsDto } from './site-analytics.dto';
 
 const VISITOR = '0b0f6c1e-5d2a-4c7b-9e8f-1a2b3c4d5e6f';
 const VISIT = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
@@ -43,6 +44,15 @@ const updateSql = (prisma: ReturnType<typeof setup>['prisma']) => {
 };
 
 describe('SiteAnalyticsService.ingest', () => {
+  it('valida o contexto da visita antes da coleta', async () => {
+    const pipe = new ValidationPipe({ transform: true, whitelist: true });
+    const metadata = { type: 'body' as const, metatype: SiteEventsDto };
+    await expect(pipe.transform(batch([]), metadata)).resolves.toBeInstanceOf(SiteEventsDto);
+    for (const context of [undefined, null, []]) {
+      await expect(pipe.transform(batch([], { context }), metadata)).rejects.toBeInstanceOf(BadRequestException);
+    }
+  });
+
   it('cria a visita nova com origem, aparelho e página de entrada sem identificador de clique', async () => {
     const { prisma, service } = setup();
     await service.ingest(batch([{ type: 'page_view', path: '/' }, { type: 'demo_click', label: 'home_hero', path: '/' }, { type: 'demo_start', path: '/' }]), { ip: '200.160.2.3', userAgent: MOBILE });

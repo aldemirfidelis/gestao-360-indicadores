@@ -50,6 +50,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { dbAdminNav, DB_ADMIN_BASE } from '@/components/database-admin/nav';
 import { SiteVisitorsSection } from '@/components/platform-admin/site-visitors-section';
 import { cn } from '@/lib/utils';
+import { ApiError } from '@/lib/api-error';
 import {
   clearPlatformAdminTokens,
   getPlatformAdminAccessToken,
@@ -536,11 +537,12 @@ export function PlatformAdminApp() {
   }, []);
 
   useEffect(() => {
-    if (me.isError) {
+    if (me.error instanceof ApiError && (me.error.status === 401 || me.error.status === 403)) {
       clearPlatformAdminTokens();
+      queryClient.clear();
       router.replace('/platform-admin/login');
     }
-  }, [me.isError, router]);
+  }, [me.error, queryClient, router]);
 
   const sync = useMutation({
     mutationFn: () => platformAdminApi('/sync-foundation', { method: 'POST' }),
@@ -554,7 +556,9 @@ export function PlatformAdminApp() {
   async function logout() {
     const refreshToken = getPlatformAdminRefreshToken();
     await platformAdminApi('/auth/logout', { method: 'POST', json: { refreshToken } }).catch(() => undefined);
+    if (refreshToken !== getPlatformAdminRefreshToken()) return;
     clearPlatformAdminTokens();
+    queryClient.clear();
     router.replace('/platform-admin/login');
   }
 
@@ -624,6 +628,14 @@ export function PlatformAdminApp() {
   }
 
   // Sem sessão confirmada nada monta: as seções disparariam consultas sem token antes de ir ao login.
+  if (me.isError && !(me.error instanceof ApiError && (me.error.status === 401 || me.error.status === 403))) {
+    return (
+      <main className="grid min-h-screen place-content-center gap-3 p-6 text-center">
+        <p role="alert">Não foi possível carregar o perfil administrativo.</p>
+        <Button onClick={() => void me.refetch()} disabled={me.isFetching}>Tentar novamente</Button>
+      </main>
+    );
+  }
   if (me.isLoading || !me.data) {
     return <div className="grid min-h-screen place-items-center bg-[#f4f7f8] text-sm text-muted-foreground">Carregando Portal Administrativo Global...</div>;
   }

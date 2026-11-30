@@ -11,6 +11,14 @@ export class PrismaService
   constructor() {
     const isDev = process.env.NODE_ENV === 'development';
     super({
+      // Também cobre relações incluídas e o retorno das mutações.
+      omit: {
+        user: { passwordHash: true },
+        platformAdminUser: { passwordHash: true },
+        recruitCandidate: { passwordHash: true },
+        refreshToken: { tokenHash: true },
+        platformAdminSession: { refreshTokenHash: true },
+      },
       // Eventos (em vez de stdout) → roteados pelo logger estruturado (pino) abaixo.
       log: [
         { emit: 'event', level: 'error' },

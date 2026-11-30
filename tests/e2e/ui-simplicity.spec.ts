@@ -37,9 +37,57 @@ async function prepare(page: Page, demo = false) {
   });
 }
 
+test('uma indisponibilidade temporária do perfil permite retomar a sessão', async ({ page }) => {
+  await prepare(page);
+  let available = false;
+  await page.route('**/api/auth/me', route =>
+    route.fulfill(available ? { status: 200, json: user } : { status: 503, json: {} }));
+  await page.goto('/processes');
+  await expect(page.getByRole('main').getByRole('alert')).toHaveText('Não foi possível carregar seu perfil.');
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('g360.accessToken'))).toBe('synthetic-ui-review');
+  available = true;
+  await page.getByRole('button', { name: 'Tentar novamente' }).click();
+  await expect(page.getByRole('main')).toContainText('Atendimento ao cliente');
+});
+
 for (const width of [1440, 390]) {
   test.describe(`Interface sem repetição em ${width}px`, () => {
     test.use({ viewport: { width, height: 900 } });
+
+    test('navegação e busca aceitam teclado e recuperam uma consulta após falha', async ({ page }) => {
+      await prepare(page);
+      let searchAvailable = false;
+      await page.route('**/api/search?*', route => route.fulfill({
+        status: searchAvailable ? 200 : 503,
+        json: searchAvailable ? [{ id: 'busca-1', type: 'PROCESS', label: 'Atendimento encontrado', description: 'Processo', href: '/processes' }] : {},
+      }));
+      await page.goto('/processes');
+      const skip = page.getByRole('link', { name: 'Ir para o conteúdo' });
+      await skip.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.getByRole('main')).toBeFocused();
+      if (width > 1024) {
+        const nav = page.getByRole('navigation', { name: 'Navegação principal' });
+        await nav.getByRole('button', { name: 'Recolher menu' }).click();
+        await expect(nav.getByRole('link', { name: 'Processos', exact: true })).toHaveAttribute('aria-current', 'page');
+      }
+      await page.keyboard.press('Control+k');
+      const search = page.getByRole('searchbox', { name: 'Busca global' });
+      await expect(search).toBeFocused();
+      await search.fill('atendimento');
+      const searchBar = page.getByRole('banner').filter({ has: search });
+      await expect(searchBar.getByRole('alert')).toContainText('Não foi possível concluir a busca.');
+      await expect(page.getByText('Nada encontrado.')).toHaveCount(0);
+      searchAvailable = true;
+      await page.getByRole('button', { name: 'Tentar novamente' }).click();
+      const result = page.getByRole('link', { name: /Atendimento encontrado/ });
+      await expect(result).toBeInViewport();
+      await page.keyboard.press('Tab');
+      await expect(result).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(search).toBeFocused();
+      await expect(result).toBeHidden();
+    });
 
     test('Processos prioriza a lista e mantém os detalhes acessíveis pelo teclado', async ({ page }) => {
       await prepare(page);

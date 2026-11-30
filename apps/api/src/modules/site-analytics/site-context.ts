@@ -2,7 +2,7 @@
  * Regras puras dos "Visitantes do site": leitura do navegador (User-Agent), origem do
  * tráfego, resumo de um lote de eventos e UF do estado vindo da base de localização por IP.
  */
-import { demoAreaOf, HOME_SECTIONS, type SiteEventType } from '@g360/shared';
+import { demoAreaOf, HOME_SECTIONS, siteEntryPath, siteReferrerOrigin, type SiteEventType } from '@g360/shared';
 
 export interface ParsedUserAgent {
   device: 'desktop' | 'mobile' | 'tablet';
@@ -170,34 +170,17 @@ export function brazilUf(stateName: string | null | undefined): string | null {
 
 /** Endereço de origem sem parâmetros (podem carregar dados de outros sites). */
 export function cleanReferrer(raw: string | null | undefined): { referrer: string | null; host: string | null } {
-  if (!raw) return { referrer: null, host: null };
-  try {
-    const u = new URL(raw);
-    if (!/^https?:$/.test(u.protocol)) return { referrer: null, host: null };
-    return { referrer: `${u.origin}${u.pathname}`.slice(0, 300), host: u.hostname.toLowerCase().replace(/^www\./, '') };
-  } catch {
-    return { referrer: null, host: null };
-  }
+  const origin = siteReferrerOrigin(raw);
+  return { referrer: origin, host: origin ? new URL(origin).hostname.replace(/^www\./, '') : null };
 }
 
-/** Identificadores de clique (enormes e sem valor para leitura) saem da página de entrada guardada. */
-const CLICK_IDS = ['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'ttclid', 'li_fat_id'];
-
 export function parseEntry(entryPath: string) {
-  let u: URL;
-  try {
-    u = new URL(entryPath, 'https://site.invalid');
-  } catch {
-    u = new URL('https://site.invalid/');
-  }
-  const q = u.searchParams;
+  const q = new URL(siteEntryPath(entryPath, true), 'https://site.invalid').searchParams;
   const utm = (key: string) => q.get(key)?.trim().slice(0, 120) || null;
   const googleClick = ['gclid', 'gbraid', 'wbraid'].some((k) => q.has(k));
   const metaClick = q.has('fbclid');
-  for (const k of CLICK_IDS) q.delete(k);
-  const search = q.toString();
   return {
-    path: `${u.pathname}${search ? `?${search}` : ''}`.slice(0, 300),
+    path: siteEntryPath(entryPath).slice(0, 300),
     utmSource: utm('utm_source'),
     utmMedium: utm('utm_medium'),
     utmCampaign: utm('utm_campaign'),

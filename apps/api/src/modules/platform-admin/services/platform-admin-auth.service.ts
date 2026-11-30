@@ -16,6 +16,7 @@ export class PlatformAdminAuthService {
   async login(email: string, password: string, ctx?: { ip?: string; userAgent?: string }) {
     const user = await this.prisma.platformAdminUser.findUnique({
       where: { email: email.toLowerCase() },
+      omit: { passwordHash: false },
       include: {
         roles: {
           include: {
@@ -89,7 +90,7 @@ export class PlatformAdminAuthService {
       where: { refreshTokenHash: hashToken(refreshToken) },
       include: { user: true },
     });
-    if (!session || session.revokedAt || session.expiresAt < new Date() || session.user.deletedAt || session.user.status !== 'ACTIVE') {
+    if (!session || session.revokedAt || session.expiresAt <= new Date() || session.user.deletedAt || session.user.status !== 'ACTIVE') {
       throw new UnauthorizedException('Refresh inválido');
     }
     await this.prisma.platformAdminSession.update({
@@ -106,13 +107,19 @@ export class PlatformAdminAuthService {
     };
   }
 
-  async logout(refreshToken?: string, ctx?: { userId?: string; email?: string; ip?: string; userAgent?: string }) {
-    if (refreshToken) {
-      await this.prisma.platformAdminSession
-        .update({ where: { refreshTokenHash: hashToken(refreshToken) }, data: { revokedAt: new Date() } })
-        .catch(swallow(undefined, 'platformAdmin.logout(revogar sessão)'));
+  async logout(refreshToken?: string, ctx?: { ip?: string; userAgent?: string }) {
+    if (!refreshToken) return { ok: true };
+    const session = await this.prisma.platformAdminSession.findUnique({
+      where: { refreshTokenHash: hashToken(refreshToken) },
+      select: { id: true, user: { select: { id: true, email: true } } },
+    });
+    if (session) {
+      const revoked = await this.prisma.platformAdminSession.updateMany({
+        where: { id: session.id, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+      if (revoked.count) await this.accessLog(session.user.id, session.user.email, 'LOGOUT', 'SUCCESS', null, ctx);
     }
-    await this.accessLog(ctx?.userId ?? null, ctx?.email ?? null, 'LOGOUT', 'SUCCESS', null, ctx);
     return { ok: true };
   }
 

@@ -16,8 +16,8 @@ build
 # Env locais (NUNCA copiar para imagem)
 .env
 .env.*
-!.env.example
-!.env.production.example
+**/.env
+**/.env.*
 
 # VCS
 .git
@@ -39,6 +39,7 @@ pnpm-debug.log*
 coverage
 playwright-report
 test-results
+output
 
 # CI / docs
 .github
@@ -59,6 +60,10 @@ docker-compose.yml
 
 # Dados locais da API (GED, base de localizacao por IP): vivem no volume, nunca na imagem
 apps/api/storage
+apps/api/scripts/legacy-bsc/output
+db-backups
+**/*.dump
+Gestao_premio
 
 # Pacotes focados gerados localmente
 **/dist-active

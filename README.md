@@ -47,7 +47,7 @@ gestao-360-indicadores/
 
 ## Setup rapido
 
-**Pre-requisitos:** Node.js 20+, pnpm 9.7.0 e Docker com Compose v2. No Ubuntu:
+**Pre-requisitos:** Node.js 22.13+, pnpm 9.7.0 e Docker com Compose v2. No Ubuntu:
 `sudo apt install docker.io docker-compose-v2` e `sudo usermod -aG docker $USER`
 (depois saia e entre de novo na sessao).
 

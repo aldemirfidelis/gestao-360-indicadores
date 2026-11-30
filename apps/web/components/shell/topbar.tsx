@@ -42,6 +42,8 @@ export function Topbar() {
   const pathname = usePathname();
   const [search, setSearch] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
+  const searchInput = useRef<HTMLInputElement>(null);
+  const [shortcutKey, setShortcutKey] = useState('Ctrl');
   const [menuOpen, setMenuOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [passwordForm, setPasswordForm] = useState({ currentPassword: '', newPassword: '', confirmPassword: '' });
@@ -50,11 +52,19 @@ export function Topbar() {
   const section = sections.find((s) => s.items.some((i) => isActivePath(pathname, i.href, i.exact)));
   const profileRole = user?.accessProfile?.name ?? user?.jobTitle ?? user?.role ?? '-';
 
-  // Esc fecha a busca global e o card de perfil de qualquer lugar da página;
-  // clique fora do card de perfil também fecha (o card fica aberto por padrão
-  // e concentra dados sensíveis + troca de senha).
   useEffect(() => {
+    if (/Mac|iPhone|iPad/i.test(navigator.platform)) setShortcutKey('⌘');
     function handleKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing) return;
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        const target = event.target;
+        if (target instanceof HTMLElement && target !== searchInput.current &&
+            (target.isContentEditable || target.closest('input, textarea, select, [role="dialog"], [aria-modal="true"]'))) return;
+        event.preventDefault();
+        searchInput.current?.focus();
+        setSearchOpen(true);
+        return;
+      }
       if (event.key !== 'Escape') return;
       setSearchOpen(false);
       setProfileOpen(false);
@@ -71,8 +81,8 @@ export function Topbar() {
   }, []);
 
   const globalSearch = useQuery<SearchResult[]>({
-    queryKey: ['global-search', search],
-    queryFn: () => api<SearchResult[]>(`/search?q=${encodeURIComponent(search)}&limit=6`),
+    queryKey: ['global-search', user?.companyId, search.trim()],
+    queryFn: ({ signal }) => api<SearchResult[]>(`/search?q=${encodeURIComponent(search.trim())}&limit=6`, { signal }),
     enabled: search.trim().length >= 2 && searchOpen,
   });
 
@@ -93,7 +103,8 @@ export function Topbar() {
     },
     onSuccess: () => {
       setPasswordForm({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      toast.success('Senha alterada');
+      toast.success('Senha alterada. Entre novamente com a nova senha.');
+      void logout();
     },
     onError: (error: Error) => toast.error(error.message || 'Não foi possível alterar a senha'),
   });
@@ -145,40 +156,64 @@ export function Topbar() {
 
       <CompanySwitcher />
 
-      <div className="relative min-w-0 flex-1 lg:max-w-xl">
+      <div
+        className="min-w-0 flex-1 sm:relative lg:max-w-xl"
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape' && searchOpen) {
+            searchInput.current?.focus();
+            setSearchOpen(false);
+          }
+        }}
+      >
+        <div className="relative">
         <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[hsl(var(--shell-muted))]" />
         <Input
+          ref={searchInput}
+          aria-label="Busca global"
+          aria-keyshortcuts="Control+K Meta+K"
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
             setSearchOpen(true);
           }}
           onFocus={() => setSearchOpen(true)}
-          onKeyDown={(event) => {
-            if (event.key === 'Escape') setSearchOpen(false);
-          }}
           type="search"
           name="topbar-search"
           autoComplete="off"
           data-1p-ignore
           data-lpignore="true"
           placeholder="Buscar indicadores, ações, setores..."
-          className="h-9 border-[hsl(var(--shell-border))] bg-[hsl(var(--shell-bg-soft))] pl-9 pr-8 text-sm text-[hsl(var(--shell-foreground))] placeholder:text-[hsl(var(--shell-muted))] focus-visible:ring-1 focus-visible:ring-blue-500 focus-visible:ring-offset-0"
+          className="h-9 border-[hsl(var(--shell-border))] bg-[hsl(var(--shell-bg-soft))] pl-9 sm:pr-14 text-sm text-[hsl(var(--shell-foreground))] placeholder:text-[hsl(var(--shell-muted))] focus-visible:ring-1 focus-visible:ring-blue-500 focus-visible:ring-offset-0"
         />
-        <kbd className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden h-5 select-none items-center gap-1 rounded bg-[#1e293b] px-1.5 font-mono text-[10px] font-medium text-[hsl(var(--shell-muted))] opacity-100 sm:flex">
-          <span className="text-[11px]">⌘</span>K
+        <kbd aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden h-5 select-none items-center gap-1 rounded bg-[#1e293b] px-1.5 font-mono text-[10px] font-medium text-[hsl(var(--shell-muted))] opacity-100 sm:flex">
+          {shortcutKey} K
         </kbd>
+        </div>
         {searchOpen && search.trim().length >= 2 && (
-          <div className="absolute left-0 right-0 top-11 z-50 overflow-hidden border border-[hsl(var(--shell-border)/0.8)] bg-[hsl(var(--shell-bg-soft))] shadow-lg rounded-lg text-[hsl(var(--shell-foreground))]">
+          <div className="absolute inset-x-2 top-full z-50 overflow-hidden border border-[hsl(var(--shell-border)/0.8)] bg-[hsl(var(--shell-bg-soft))] shadow-lg rounded-lg text-[hsl(var(--shell-foreground))] sm:inset-x-0 sm:top-11">
             <div className="border-b border-[hsl(var(--shell-border)/0.5)] px-3 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-[hsl(var(--shell-muted))] bg-[hsl(var(--shell-bg))]">
               Busca global
             </div>
             <div className="max-h-[420px] overflow-y-auto p-1">
               {globalSearch.isLoading && (
-                <div className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Buscando...</div>
+                <div role="status" className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Buscando...</div>
               )}
-              {!globalSearch.isLoading && (globalSearch.data?.length ?? 0) === 0 && (
-                <div className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Nada encontrado.</div>
+              {globalSearch.isError && (
+                <div role="alert" className="px-3 py-4 text-center text-sm">
+                  <p>Não foi possível concluir a busca.</p>
+                  <button type="button" className="mt-2 underline" onClick={() => {
+                    searchInput.current?.focus();
+                    void globalSearch.refetch();
+                  }}>
+                    Tentar novamente
+                  </button>
+                </div>
+              )}
+              {globalSearch.isSuccess && globalSearch.data.length === 0 && (
+                <div role="status" className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Nada encontrado.</div>
               )}
               {globalSearch.data?.map((item) => (
                 <Link

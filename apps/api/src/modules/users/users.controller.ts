@@ -7,6 +7,8 @@ import { UserRoleEnum } from '@prisma/client';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { userCreateSchema } from '@g360/shared';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { z } from 'zod';
+import { userActiveSchema, userPermissionsSchema, userUpdateSchema } from './user-input.schemas';
 
 @Controller('users')
 export class UsersController {
@@ -59,21 +61,21 @@ export class UsersController {
   @Roles(UserRoleEnum.COMPANY_ADMIN, UserRoleEnum.SUPER_ADMIN)
   @RequirePermissions('users:update', 'users:manage')
   @Patch(':id')
-  update(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() input: any) {
+  update(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body(new ZodValidationPipe(userUpdateSchema)) input: z.infer<typeof userUpdateSchema>) {
     return this.service.update(id, me.companyId, me.role === UserRoleEnum.SUPER_ADMIN, input);
   }
 
   @Roles(UserRoleEnum.COMPANY_ADMIN, UserRoleEnum.SUPER_ADMIN)
   @RequirePermissions('users:permissions', 'users:manage')
   @Patch(':id/permissions')
-  setPermissions(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: { permissionKeys: string[] }) {
-    return this.service.setPermissions(id, me.companyId, me.role === UserRoleEnum.SUPER_ADMIN, body.permissionKeys ?? []);
+  setPermissions(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body(new ZodValidationPipe(userPermissionsSchema)) body: z.infer<typeof userPermissionsSchema>) {
+    return this.service.setPermissions(id, me.companyId, me.role === UserRoleEnum.SUPER_ADMIN, body.permissionKeys);
   }
 
   @Roles(UserRoleEnum.COMPANY_ADMIN, UserRoleEnum.SUPER_ADMIN)
   @RequirePermissions('users:update', 'users:manage')
   @Patch(':id/active')
-  setActive(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: { active: boolean }) {
+  setActive(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body(new ZodValidationPipe(userActiveSchema)) body: z.infer<typeof userActiveSchema>) {
     return this.service.setActive(id, me.companyId, me.role === UserRoleEnum.SUPER_ADMIN, body.active);
   }
 

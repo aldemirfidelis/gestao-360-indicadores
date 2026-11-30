@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,8 +18,12 @@ jobs:
   # Espelha o checklist de producao (docs/CHECKLIST_PRODUCAO.md).
   # ---------------------------------------------------------------------------
   quality:
-    name: Lint, typecheck, testes e build
+    name: Typecheck, testes e build
     runs-on: ubuntu-latest
+    env:
+      # O Prisma precisa das URLs para validar o schema mesmo sem conexão.
+      DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+      DIRECT_URL: postgresql://ci:ci@localhost:5432/ci
     steps:
       - uses: actions/checkout@v4
 
@@ -28,7 +35,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install
@@ -45,12 +52,19 @@ jobs:
 
       - name: Typecheck API
         run: pnpm --filter @g360/api exec tsc --noEmit --pretty false
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Typecheck Web
         run: pnpm --filter @g360/web exec tsc --noEmit
 
-      - name: Testes unitarios da API
-        run: pnpm --filter @g360/api test
+      - name: Testes unitarios do workspace
+        run: pnpm test
+
+      - name: Verificar empacotamento e backup
+        run: |
+          node --test scripts/focused-web-runtime.test.cjs
+          bash tests/ops/backup-db.test.sh
 
       - name: Build (API + Web)
         run: pnpm build
@@ -112,7 +126,7 @@ jobs:
       - name: Setup Node
         uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: pnpm
 
       - name: Install
@@ -141,7 +155,12 @@ jobs:
 
       # Os cenários de módulos suspensos ficam preservados para reativação.
       - name: Rodar E2E do produto focado e site público
-        run: pnpm exec playwright test tests/e2e/focused-demo.spec.ts tests/e2e/api-health.spec.ts tests/e2e/public-contact-and-login.spec.ts --workers=1
+        run: >-
+          pnpm exec playwright test
+          tests/e2e/focused-demo.spec.ts tests/e2e/api-health.spec.ts
+          tests/e2e/public-contact-and-login.spec.ts tests/e2e/public-marketing.spec.ts
+          tests/e2e/ui-simplicity.spec.ts
+          --workers=1
 
       - name: Upload do relatorio Playwright (em falha)
         if: failure()

@@ -6,6 +6,7 @@ import { userCreateSchema } from '@g360/shared';
 import { Public } from '../auth/public.decorator';
 import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
 import { UsersService } from '../users/users.service';
+import { userActiveSchema, userPermissionsSchema, userStatusSchema, userUpdateSchema } from '../users/user-input.schemas';
 import { PlatformAdminAuthService } from './services/platform-admin-auth.service';
 import { PlatformAdminService } from './services/platform-admin.service';
 import { PlatformAdminAuditService } from './services/platform-admin-audit.service';
@@ -35,6 +36,8 @@ const refreshDto = z.object({
   refreshToken: z.string().min(10),
 });
 
+const logoutDto = z.object({ refreshToken: z.string().max(1024).nullish() }).optional();
+
 @Public()
 @Controller('platform-admin')
 export class PlatformAdminController {
@@ -62,8 +65,8 @@ export class PlatformAdminController {
   }
 
   @Post('auth/logout')
-  logout(@Body() body: { refreshToken?: string }, @Req() req: Request) {
-    return this.auth.logout(body.refreshToken, {
+  logout(@Body(new ZodValidationPipe(logoutDto)) body: z.infer<typeof logoutDto>, @Req() req: Request) {
+    return this.auth.logout(body?.refreshToken ?? undefined, {
       ip: req.ip,
       userAgent: req.headers['user-agent'],
     });
@@ -256,20 +259,20 @@ export class PlatformAdminController {
 
   @Patch('users/:id')
   @PlatformAdminRequired('platform.users.manage')
-  updateUser(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
+  updateUser(@Req() req: Request, @Param('id') id: string, @Body(new ZodValidationPipe(userUpdateSchema)) body: z.infer<typeof userUpdateSchema>) {
     return this.usersService.update(id, requirePlatformCompanyHeader(req), true, body);
   }
 
   @Patch('users/:id/permissions')
   @PlatformAdminRequired('platform.users.manage')
-  setUserPermissions(@Req() req: Request, @Param('id') id: string, @Body() body: { permissionKeys: string[] }) {
-    return this.usersService.setPermissions(id, requirePlatformCompanyHeader(req), true, body.permissionKeys ?? []);
+  setUserPermissions(@Req() req: Request, @Param('id') id: string, @Body(new ZodValidationPipe(userPermissionsSchema)) body: z.infer<typeof userPermissionsSchema>) {
+    return this.usersService.setPermissions(id, requirePlatformCompanyHeader(req), true, body.permissionKeys);
   }
 
   @Patch('users/:id/active')
   @PlatformAdminRequired('platform.users.manage')
-  setUserActive(@Req() req: Request, @Param('id') id: string, @Body() body: { active: boolean }) {
-    return this.usersService.setActive(id, requirePlatformCompanyHeader(req), true, Boolean(body.active));
+  setUserActive(@Req() req: Request, @Param('id') id: string, @Body(new ZodValidationPipe(userActiveSchema)) body: z.infer<typeof userActiveSchema>) {
+    return this.usersService.setActive(id, requirePlatformCompanyHeader(req), true, body.active);
   }
 
   @Patch('users/:id/status')
@@ -277,7 +280,7 @@ export class PlatformAdminController {
   setUserStatus(
     @CurrentPlatformAdmin() user: PlatformAdminIdentity,
     @Param('id') id: string,
-    @Body() body: { status: 'ACTIVE' | 'INACTIVE' | 'BLOCKED' | 'PENDING' },
+    @Body(new ZodValidationPipe(userStatusSchema)) body: z.infer<typeof userStatusSchema>,
   ) {
     return this.service.setUserStatus(user, id, body.status);
   }

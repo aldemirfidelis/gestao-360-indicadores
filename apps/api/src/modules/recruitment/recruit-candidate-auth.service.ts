@@ -75,6 +75,7 @@ export class RecruitCandidateAuthService {
     const email = normalizeEmail(body?.email);
     const candidate = await this.prisma.recruitCandidate.findFirst({
       where: { emailNormalized: email, deletedAt: null, status: 'ACTIVE' },
+      select: { id: true, email: true, name: true, passwordHash: true, emailVerifiedAt: true },
     });
     if (!candidate) throw new UnauthorizedException('Credenciais inválidas.');
 

@@ -26,10 +26,13 @@ export class AuthService {
    * autentica — o titular deve usar o e-mail. Não revela qual caminho falhou.
    */
   private async resolveLoginUser(identifier: string) {
-    const include = { company: { select: { status: true, deletedAt: true } } } as const;
+    const loginFields = {
+      omit: { passwordHash: false },
+      include: { company: { select: { status: true, deletedAt: true } } },
+    } as const;
     const id = identifier.trim();
     if (id.includes('@')) {
-      return this.prisma.user.findUnique({ where: { email: id.toLowerCase() }, include });
+      return this.prisma.user.findUnique({ where: { email: id.toLowerCase() }, ...loginFields });
     }
     const digits = id.replace(/\D/g, '');
     // CPF (11 dígitos) → usuário vinculado ao prontuário com esse CPF.
@@ -39,7 +42,7 @@ export class AuthService {
         select: { userId: true },
       });
       const userIds = [...new Set(profiles.map((p) => p.userId).filter((v): v is string => Boolean(v)))];
-      if (userIds.length === 1) return this.prisma.user.findFirst({ where: { id: userIds[0] }, include });
+      if (userIds.length === 1) return this.prisma.user.findFirst({ where: { id: userIds[0] }, ...loginFields });
       if (userIds.length > 1) return null; // ambíguo
     }
     // Matrícula (registrationId) → usuário vinculado ao colaborador ativo.
@@ -48,13 +51,14 @@ export class AuthService {
       select: { personnelProfile: { select: { userId: true } } },
     });
     const regUserIds = [...new Set(employees.map((e) => e.personnelProfile?.userId).filter((v): v is string => Boolean(v)))];
-    if (regUserIds.length === 1) return this.prisma.user.findFirst({ where: { id: regUserIds[0] }, include });
+    if (regUserIds.length === 1) return this.prisma.user.findFirst({ where: { id: regUserIds[0] }, ...loginFields });
     return null;
   }
 
   async login(email: string, password: string, ctx?: { ip?: string; userAgent?: string; tenantHost?: string }) {
     const user = await this.resolveLoginUser(email);
-    if (!user || !user.active || user.status !== 'ACTIVE' || user.deletedAt) {
+    if (!user || !user.active || user.status !== 'ACTIVE' || user.deletedAt || user.serviceAccount ||
+      user.email === PUBLIC_DEMO_EMAIL) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
     const ok = await bcrypt.compare(password, user.passwordHash);
@@ -88,39 +92,35 @@ export class AuthService {
       impersonating: companyId !== user.companyId,
     };
 
-    const accessToken = await this.jwt.signAsync(payload, {
-      secret: requireSecret('JWT_ACCESS_SECRET'),
-      expiresIn: process.env.JWT_ACCESS_TTL ?? '15m',
-    });
-
     const refreshRaw = randomBytes(40).toString('hex');
     const refreshHash = createHash('sha256').update(refreshRaw).digest('hex');
     const ttlDays = parseInt((process.env.JWT_REFRESH_TTL ?? '7d').replace('d', ''), 10) || 7;
-    await this.prisma.refreshToken.create({
-      data: {
-        userId: user.id,
-        tokenHash: refreshHash,
-        expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000),
-        ip: ctx?.ip,
-        userAgent: ctx?.userAgent,
-      },
+    const session = await this.prisma.$transaction(async tx => {
+      // Serializa a criação da sessão com a troca de senha ou bloqueio concorrente.
+      const authenticated = await tx.user.updateMany({
+        where: { id: user.id, passwordHash: user.passwordHash, active: true, status: 'ACTIVE', deletedAt: null, serviceAccount: false },
+        data: { lastLoginAt: new Date() },
+      });
+      if (!authenticated.count) throw new UnauthorizedException('Credenciais inválidas');
+      const created = await tx.refreshToken.create({
+        data: {
+          userId: user.id, tokenHash: refreshHash,
+          expiresAt: new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000),
+          ip: ctx?.ip, userAgent: ctx?.userAgent,
+        },
+        select: { id: true },
+      });
+      await tx.auditLog.create({
+        data: {
+          companyId: user.companyId, userId: user.id, action: 'LOGIN', entity: 'User',
+          entityId: user.id, ip: ctx?.ip, userAgent: ctx?.userAgent,
+        },
+      });
+      return created;
     });
-
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { lastLoginAt: new Date() },
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        companyId: user.companyId,
-        userId: user.id,
-        action: 'LOGIN',
-        entity: 'User',
-        entityId: user.id,
-        ip: ctx?.ip,
-        userAgent: ctx?.userAgent,
-      },
+    const accessToken = await this.jwt.signAsync({ ...payload, sessionId: session.id }, {
+      secret: requireSecret('JWT_ACCESS_SECRET'),
+      expiresIn: process.env.JWT_ACCESS_TTL ?? '15m',
     });
 
     const profile = await this.userProfile(user.id);
@@ -141,7 +141,7 @@ export class AuthService {
       where: { email: PUBLIC_DEMO_EMAIL },
       include: { accessProfile: true, company: true },
     });
-    if (!user || !user.active || user.status !== 'ACTIVE' || user.deletedAt ||
+    if (!user || !user.active || user.status !== 'ACTIVE' || user.deletedAt || user.serviceAccount ||
       user.role !== 'COMPANY_ADMIN' || user.activeCompanyId ||
       user.accessProfile?.code !== PUBLIC_DEMO_PROFILE ||
       user.company.slug !== PUBLIC_DEMO_COMPANY_SLUG || user.company.deletedAt || user.company.status !== 'ACTIVE') {
@@ -163,7 +163,9 @@ export class AuthService {
       where: { tokenHash },
       include: { user: { include: { company: { select: { status: true, deletedAt: true } } } } },
     });
-    if (!stored || stored.revokedAt || stored.expiresAt < new Date() || !stored.user.active) {
+    if (!stored || stored.revokedAt || stored.expiresAt <= new Date() || !stored.user.active ||
+      stored.user.status !== 'ACTIVE' || stored.user.deletedAt || stored.user.serviceAccount ||
+      stored.user.email === PUBLIC_DEMO_EMAIL) {
       throw new UnauthorizedException('Refresh inválido');
     }
     if (
@@ -176,6 +178,7 @@ export class AuthService {
     const companyId = effectiveCompanyId(stored.user);
     const payload: AuthPayload = {
       sub: stored.user.id,
+      sessionId: stored.id,
       email: stored.user.email,
       name: stored.user.name,
       role: stored.user.role,
@@ -190,13 +193,15 @@ export class AuthService {
     return { accessToken };
   }
 
-  async logout(refreshToken?: string, ctx?: { userId?: string; companyId?: string; ip?: string; userAgent?: string }) {
-    if (!refreshToken) return { ok: true };
-    const tokenHash = createHash('sha256').update(refreshToken).digest('hex');
-    await this.prisma.refreshToken
-      .update({ where: { tokenHash }, data: { revokedAt: new Date() } })
-      .catch(swallow(undefined, 'auth.logout(revogar refresh token)'));
-    if (ctx?.userId) {
+  async logout(refreshToken: string | undefined, ctx: { userId: string; sessionId?: string; companyId?: string; ip?: string; userAgent?: string }) {
+    // JWTs da versão anterior usam o refresh enviado pelo cliente.
+    const session = ctx.sessionId ? { id: ctx.sessionId } :
+      refreshToken ? { tokenHash: createHash('sha256').update(refreshToken).digest('hex') } : null;
+    if (session) {
+      await this.prisma.refreshToken.updateMany({
+        where: { ...session, userId: ctx.userId, revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
       await this.prisma.auditLog.create({
         data: {
           companyId: ctx.companyId,
@@ -230,26 +235,27 @@ export class AuthService {
     if (!ok) throw new UnauthorizedException('Senha atual inválida');
 
     const rounds = parseInt(process.env.BCRYPT_ROUNDS ?? '10', 10);
-    await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        passwordHash: await bcrypt.hash(newPassword, rounds),
-        passwordResetRequired: false,
-      },
-    });
-
-    await this.prisma.auditLog.create({
-      data: {
-        companyId: ctx?.companyId ?? user.companyId,
-        userId,
-        action: 'CHANGE_PASSWORD',
-        module: 'auth',
-        entity: 'User',
-        entityId: userId,
-        result: 'SUCCESS',
-        ip: ctx?.ip,
-        userAgent: ctx?.userAgent,
-      },
+    const passwordHash = await bcrypt.hash(newPassword, rounds);
+    await this.prisma.$transaction(async tx => {
+      const changed = await tx.user.updateMany({
+        where: { id: userId, passwordHash: user.passwordHash },
+        data: { passwordHash, passwordResetRequired: false },
+      });
+      if (!changed.count) throw new UnauthorizedException('Senha atual inválida');
+      await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } });
+      await tx.auditLog.create({
+        data: {
+          companyId: ctx?.companyId ?? user.companyId,
+          userId,
+          action: 'CHANGE_PASSWORD',
+          module: 'auth',
+          entity: 'User',
+          entityId: userId,
+          result: 'SUCCESS',
+          ip: ctx?.ip,
+          userAgent: ctx?.userAgent,
+        },
+      });
     });
 
     return { ok: true };

@@ -83,8 +83,8 @@ export function AccordionNavigation({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col justify-between">
-      <div className={cn('flex-1 overflow-y-auto', mobile ? 'px-2 py-3' : 'px-2 py-3')}>
+    <nav aria-label="Navegação principal" className="flex h-full min-h-0 flex-col justify-between">
+      <div className="flex-1 overflow-y-auto px-2 py-3">
         {!mobile && (
           <div className={cn('mb-2 flex items-center', collapsed ? 'justify-center' : 'justify-between px-2')}>
             {!collapsed && (
@@ -99,6 +99,7 @@ export function AccordionNavigation({
                 className="h-7 w-7 text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]"
                 onClick={() => onCollapsedChange(!collapsed)}
                 aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'}
+                aria-expanded={!collapsed}
                 title={collapsed ? 'Expandir menu' : 'Recolher menu'}
               >
                 {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
@@ -124,7 +125,9 @@ export function AccordionNavigation({
                   key={section.heading}
                   href={item.href}
                   onClick={onNavigate}
-                  title={item.description}
+                  title={collapsed ? item.label : item.description}
+                  aria-label={collapsed ? item.label : undefined}
+                  aria-current={flatActive ? 'page' : undefined}
                   className={cn(
                     'flex w-full items-center gap-2 rounded-lg px-3 py-2 text-[13px] font-semibold uppercase tracking-[0.08em] transition-colors',
                     collapsed && 'justify-center',
@@ -143,6 +146,7 @@ export function AccordionNavigation({
                   <button
                     type="button"
                     onClick={() => toggle(section.heading)}
+                    aria-expanded={isOpen}
                     className={cn(
                       'flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] font-semibold uppercase tracking-[0.08em] transition-colors',
                       sectionActive ? 'text-[hsl(var(--shell-foreground))] font-bold' : 'text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.04]',
@@ -162,6 +166,7 @@ export function AccordionNavigation({
                 )}
 
                 <div
+                  inert={!isOpen}
                   className={cn(
                     'grid transition-[grid-template-rows,opacity] duration-200 ease-out',
                     isOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
@@ -187,6 +192,7 @@ export function AccordionNavigation({
                                 href={item.href}
                                 onClick={onNavigate}
                                 title={item.description}
+                                aria-current={active ? 'page' : undefined}
                                 className={cn(
                                   'group relative flex items-center gap-2.5 py-2 pl-5 pr-3 text-[13px] transition-colors rounded-md',
                                   active
@@ -234,6 +240,8 @@ export function AccordionNavigation({
                               href={item.href}
                               onClick={onNavigate}
                               title={item.label}
+                              aria-label={item.label}
+                              aria-current={active ? 'page' : undefined}
                               className={cn(
                                 'group relative flex items-center justify-center gap-2.5 py-2 px-2 text-sm transition-colors rounded-md',
                                 active
@@ -260,6 +268,6 @@ export function AccordionNavigation({
       </div>
 
       <PortalServicesMenu collapsed={collapsed} mobile={mobile} onNavigate={onNavigate} />
-    </div>
+    </nav>
   );
 }

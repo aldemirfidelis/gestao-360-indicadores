@@ -16,6 +16,44 @@ test.describe('login, documentos legais e contatos públicos', () => {
     await expect(page.getByRole('link', { name: 'Fale com o suporte' })).toHaveAttribute('href', '/suporte#formulario');
   });
 
+  test('login identifica os campos inválidos e permite repetir o acesso após uma falha', async ({ page }) => {
+    let status = 503;
+    await page.route('**/api/**', async route => {
+      const login = new URL(route.request().url()).pathname === '/api/auth/login';
+      await route.fulfill({ status: login ? status : 200, json: {} });
+    });
+    await page.goto('/login');
+    const identifier = page.getByLabel('E-mail, CPF ou matrícula');
+    const submit = page.getByRole('button', { name: 'Entrar no sistema' });
+    const alert = page.getByRole('main').getByRole('alert');
+    await submit.click();
+    await expect(identifier).toBeFocused();
+    await expect(identifier).toHaveAccessibleDescription('Informe seu e-mail, CPF ou matrícula.');
+    await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await identifier.fill('matricula-teste');
+    await page.getByLabel('Senha', { exact: true }).fill('exemplo-teste');
+    await submit.click();
+    await expect(alert).toContainText('temporariamente indisponível');
+    status = 429;
+    await submit.click();
+    await expect(alert).toContainText('Muitas tentativas');
+    status = 401;
+    await submit.click();
+    await expect(alert).toContainText('Acesso recusado');
+  });
+
+  test('sessão de empresa expirada preserva a página de login do Portal Global', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('g360.accessToken', 'tenant-expirado'));
+    await page.route('**/api/**', route => route.fulfill({
+      status: new URL(route.request().url()).pathname === '/api/auth/me' ? 401 : 200,
+      json: {},
+    }));
+    await page.goto('/platform-admin/login');
+    await expect.poll(() => page.evaluate(() => localStorage.getItem('g360.accessToken'))).toBeNull();
+    await expect(page.getByLabel('E-mail interno')).toBeVisible();
+    await expect(page).toHaveURL(/\/platform-admin\/login$/);
+  });
+
   test('formulário de suporte coleta a dúvida e confirma envio', async ({ page }) => {
     await page.route('**/contato/enviar', async (route) => {
       const payload = route.request().postDataJSON();

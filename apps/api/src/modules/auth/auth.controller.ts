@@ -23,6 +23,8 @@ const refreshDto = z.object({
   refreshToken: z.string().min(10),
 });
 
+const logoutDto = z.object({ refreshToken: z.string().max(1024).nullish() }).optional();
+
 const changePasswordDto = z
   .object({
     currentPassword: z.string().min(1),
@@ -70,9 +72,10 @@ export class AuthController {
 
   @UseGuards(JwtAuthGuard)
   @Post('logout')
-  logout(@CurrentUser() me: AuthPayload, @Body() body: { refreshToken?: string }, @Req() req: Request) {
-    return this.auth.logout(body.refreshToken, {
+  logout(@CurrentUser() me: AuthPayload, @Body(new ZodValidationPipe(logoutDto)) body: z.infer<typeof logoutDto>, @Req() req: Request) {
+    return this.auth.logout(body?.refreshToken ?? undefined, {
       userId: me.sub,
+      sessionId: me.sessionId,
       companyId: me.companyId,
       ip: req.ip,
       userAgent: req.headers['user-agent'],

@@ -1,4 +1,4 @@
-import { HOME_SECTIONS, isDemoRouteAllowed, normalizeSitePath, type SiteEventType } from '@g360/shared';
+import { HOME_SECTIONS, isDemoRouteAllowed, normalizeSitePath, siteEntryPath, siteReferrerOrigin, type SiteEventType } from '@g360/shared';
 import { publicRoutes } from './public-site';
 
 /**
@@ -98,16 +98,19 @@ function save(key: string, value: string) {
   }
 }
 
+let optOutInMemory: boolean | null = null;
+
 export function trackingDisabled(): boolean {
-  return typeof window !== 'undefined' && load(OPT_OUT_KEY) === '1';
+  return typeof window !== 'undefined' && (optOutInMemory ?? (load(OPT_OUT_KEY) === '1'));
 }
 
 export function setTrackingDisabled(disabled: boolean) {
   try {
     if (disabled) window.localStorage.setItem(OPT_OUT_KEY, '1');
     else window.localStorage.removeItem(OPT_OUT_KEY);
+    optOutInMemory = null;
   } catch {
-    /* armazenamento indisponível */
+    optOutInMemory = disabled;
   }
 }
 
@@ -133,8 +136,8 @@ function newVisit(): Visit {
     demoMs: 0,
     maxScrollPct: 0,
     context: {
-      entryPath: `${location.pathname}${location.search}`.slice(0, 1000),
-      referrer: document.referrer ? document.referrer.slice(0, 2000) : undefined,
+      entryPath: siteEntryPath(`${location.pathname}${location.search}`, true).slice(0, 1000),
+      referrer: siteReferrerOrigin(document.referrer) ?? undefined,
       screen: `${screen.width}x${screen.height}`,
       language: navigator.language?.slice(0, 35),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone?.slice(0, 60),
@@ -151,6 +154,11 @@ function liveVisit(): Visit | null {
   if (!current) {
     try {
       current = JSON.parse(load(VISIT_KEY) ?? 'null') as Visit | null;
+      if (current) {
+        current.context.entryPath = siteEntryPath(current.context.entryPath, true).slice(0, 1000);
+        current.context.referrer = siteReferrerOrigin(current.context.referrer) ?? undefined;
+        persist();
+      }
       if (current && typeof current.demoMs !== 'number') current.demoMs = 0;
     } catch {
       current = null;

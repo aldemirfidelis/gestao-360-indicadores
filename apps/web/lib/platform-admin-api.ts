@@ -1,3 +1,6 @@
+import { createSessionRefresher } from './session-refresh';
+import { ApiError } from './api-error';
+
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api';
 
 const ACCESS_KEY = 'g360.platformAdmin.accessToken';
@@ -20,6 +23,9 @@ export function getPlatformAdminRefreshToken(): string | null {
 
 export function setPlatformAdminTokens(accessToken: string, refreshToken?: string) {
   if (typeof window === 'undefined') return;
+  if (refreshToken && refreshToken !== getPlatformAdminRefreshToken()) {
+    window.localStorage.removeItem(COMPANY_CONTEXT_KEY);
+  }
   window.localStorage.setItem(ACCESS_KEY, accessToken);
   if (refreshToken) window.localStorage.setItem(REFRESH_KEY, refreshToken);
 }
@@ -28,6 +34,7 @@ export function clearPlatformAdminTokens() {
   if (typeof window === 'undefined') return;
   window.localStorage.removeItem(ACCESS_KEY);
   window.localStorage.removeItem(REFRESH_KEY);
+  window.localStorage.removeItem(COMPANY_CONTEXT_KEY);
 }
 
 export function normalizePlatformAdminPath(path: string): string {
@@ -39,28 +46,16 @@ export function normalizePlatformAdminPath(path: string): string {
   return withLeadingSlash;
 }
 
-async function refreshAccess() {
-  const refreshToken = getPlatformAdminRefreshToken();
-  if (!refreshToken) return false;
-  try {
-    const res = await fetch(`${API_URL}/platform-admin/auth/refresh`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ refreshToken }),
-    });
-    if (!res.ok) return false;
-    const body = (await res.json()) as { accessToken: string };
-    setPlatformAdminTokens(body.accessToken);
-    return true;
-  } catch {
-    return false;
-  }
-}
+export const refreshPlatformAccess = createSessionRefresher(
+  `${API_URL}/platform-admin/auth/refresh`,
+  getPlatformAdminAccessToken, getPlatformAdminRefreshToken, setPlatformAdminTokens,
+);
 
 export async function platformAdminApi<T>(path: string, opts: PlatformAdminApiOptions = {}): Promise<T> {
   const headers = new Headers(opts.headers);
   if (opts.json !== undefined) headers.set('content-type', 'application/json');
   const token = getPlatformAdminAccessToken();
+  const session = getPlatformAdminRefreshToken();
   if (token) headers.set('authorization', `Bearer ${token}`);
   if (typeof window !== 'undefined') {
     const companyId = window.localStorage.getItem(COMPANY_CONTEXT_KEY);
@@ -75,10 +70,12 @@ export async function platformAdminApi<T>(path: string, opts: PlatformAdminApiOp
   const normalizedPath = normalizePlatformAdminPath(path);
   let res = await fetch(`${API_URL}/platform-admin${normalizedPath}`, init);
 
-  if (res.status === 401 && (await refreshAccess())) {
+  const nextToken = res.status === 401 && normalizedPath !== '/auth/login'
+    ? await refreshPlatformAccess(token, session) : null;
+  if (nextToken && session === getPlatformAdminRefreshToken() &&
+      headers.get('x-platform-company-id') === window.localStorage.getItem(COMPANY_CONTEXT_KEY)) {
     const retryHeaders = new Headers(headers);
-    const nextToken = getPlatformAdminAccessToken();
-    if (nextToken) retryHeaders.set('authorization', `Bearer ${nextToken}`);
+    retryHeaders.set('authorization', `Bearer ${nextToken}`);
     res = await fetch(`${API_URL}/platform-admin${normalizedPath}`, { ...init, headers: retryHeaders });
   }
 
@@ -86,7 +83,7 @@ export async function platformAdminApi<T>(path: string, opts: PlatformAdminApiOp
   const body = text ? safeJson(text) : null;
   if (!res.ok) {
     const message = body && typeof body === 'object' && 'message' in body ? String((body as { message: unknown }).message) : `Erro ${res.status}`;
-    throw new Error(message);
+    throw new ApiError(res.status, message, body);
   }
   return body as T;
 }

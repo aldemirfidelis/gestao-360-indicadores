@@ -32,7 +32,7 @@ Este guia leva a aplicacao de zero a producao em ~20 min, **sem servidor para ge
 - Conta no [Neon](https://neon.tech) (free tier)
 - Conta na [DigitalOcean](https://m.do.co/c/) com forma de pagamento (App Platform comeca em ~$5/mes por servico)
 - (Opcional) `doctl` CLI: `brew install doctl` ou `winget install DigitalOcean.Doctl`
-- Local: Node 20+, pnpm 9+
+- Local: Node 22.13+, pnpm 9+
 
 > **Custo estimado**: 2 servicos `basic-xxs` = ~$10/mes. Neon e gratis ate 0.5 GB de storage. Total: **~$10/mes** para um app corporativo de gestao.
 
