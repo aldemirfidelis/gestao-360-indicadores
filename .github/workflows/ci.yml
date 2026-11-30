@@ -69,7 +69,7 @@ jobs:
       - name: Build (API + Web)
         run: pnpm build
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=6144
 
   # ---------------------------------------------------------------------------
   # E2E: sobe Postgres + Redis como service containers, aplica migrations,
