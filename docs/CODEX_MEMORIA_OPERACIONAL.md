@@ -1866,3 +1866,46 @@ Projetos acima.
 - Arquivos e trecho anterior da memória da demonstração corporativa preservados
   fora dos commits. Registro documental posterior não exige novo build;
   a versão servida continua vinculada ao commit de código `5e5d4de`.
+
+## Botão "Contato comercial" no cabeçalho e na demonstração (2026-11-30, publicado)
+
+- Pedido do usuário: botão "Contato comercial" no cabeçalho do site, ao lado de
+  "Demonstração", no mesmo estilo e piscando levemente; na demonstração, o mesmo
+  botão ao lado do ícone de sair, também piscando. Commit, push e deploy
+  autorizados no próprio pedido.
+- Código publicado: commit `d33955d`, push em `main`, versão `0.1.0+d33955d7`.
+  Seis arquivos da web; sem API, schema, migration ou carga de dados.
+- Site: `PublicNavigation` ganhou o link para `/contato` (classe
+  `public-button-contact`, azul-marinho como Demonstração) com brilho suave de
+  2,4 s que para no hover/foco e com "reduzir movimento". Some na própria
+  `/contato`. Até 1100 px os botões do cabeçalho ficam sem ícone; até 1040 px o
+  rótulo vira "Contato"; até 640 px o botão sai do cabeçalho e fica no menu do
+  celular.
+- Demonstração: `DemoContactButton` (em `demo-contact-card.tsx`) na `Topbar`,
+  logo depois de Sair, só para `user.isDemo`; azul `blue-600`, animação
+  Tailwind `contact-blink` com `motion-safe`; abre `/contato` em nova aba para
+  não perder a demo. Texto escondido no celular e entre 1024 e 1279 px (menu
+  lateral aberto); o ícone fica.
+- Nenhum tipo de evento novo: a abertura de `/contato` já aparece como
+  visualização de página nas estatísticas de visitantes.
+- Validação local: tsc da web, 121 testes, eslint nos arquivos alterados e
+  Playwright com API simulada em 10 larguras do site (1440 a 390) e 5 da demo,
+  sem rolagem lateral, sobreposição ou erro de JS.
+- Backup: `db-backups/pre-contact-20261130/g360-20261130-140544.dump`
+  (5.991.939 bytes, modo 600, pg_restore --list com 4.216 linhas). SHA-256
+  `20ab2e3d48cb038e756b2417d9268758ae42cfaa5acd00e2e34d4fc7204f4914`.
+  Retorno: `g360-api:rollback-pre-contact-20261130` e Web equivalente.
+- Build antecipado com o portal no ar de 14:06:12Z a 14:08:59Z; imagem da web
+  testada em container sem rede (`/`, `/modulos` e `/demonstracao` com o botão,
+  `/contato` sem). `make deploy` de 14:09:24Z a 14:09:53Z (29 s). API, Web e
+  Postgres saudáveis, imagens em execução iguais a `latest`, 159 migrations em
+  dia, boot da API sem erros de nível >= 50. A primeira checagem de saúde logo
+  após o deploy interrompeu o script sem mensagem; repetida em seguida, tudo ok.
+- Pós-deploy: health, home, contato, módulos e login 200, www 301. Chromium em
+  produção com `g360.site.notrack` (fora das estatísticas): botão do site
+  piscando e ausente em `/contato`; na demo, botão ao lado de Sair piscando,
+  sessão encerrada ao final. Ao testar: com o mouse parado sobre o botão a
+  animação fica `none` (pausa no hover), não é defeito.
+- Arquivos e trecho anterior da memória da demonstração corporativa
+  preservados fora dos commits. Registro documental posterior não exige novo
+  build; a versão servida continua vinculada ao commit de código `d33955d`.
