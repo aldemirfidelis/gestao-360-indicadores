@@ -2175,3 +2175,31 @@ Projetos acima.
 - Atenção na publicação: usuário interno com `passwordResetRequired`
   verdadeiro passa a ser levado à tela "Defina a sua senha" antes de usar o
   portal.
+
+### Publicação (2026-12-01, concluída)
+
+- Usuário pediu commit, push e deploy, incluindo o trabalho local da outra
+  IA. Commits `b6ead93` (revisão visual e PWA da outra IA) e `bb34dc1`
+  (Portal Admin), enviados a `main`. A demonstração corporativa e o trecho
+  dela nesta memória ficaram fora, como nas publicações anteriores.
+- Pré-checagem somente leitura: servidor em `8ff3e1a`, 1 usuário interno
+  ativo, 1 Owner, nenhuma troca de senha pendente, 26 permissões internas,
+  160 migrations, 98 GB livres.
+- Backup protegido antes:
+  `db-backups/pre-portal-admin-20261201/g360-20261201-075019.dump`,
+  6.007.930 bytes, modo 600, catálogo com 4.218 itens e leitura integral.
+  SHA-256 `98043de0760a3419cf6889d9a6d23fc90a2fbcb9b1b246515c0499b2c54846eb`.
+  `.env` anterior em `env.before`. Retorno:
+  `g360-api:rollback-8ff3e1a-portal-20261201` e Web equivalente.
+- Imagens montadas antes com o portal no ar (API 159 s, web 163 s).
+  `make deploy` de 07:56:10Z a 07:56:42Z (04:56 em São Paulo, 32 s). Versão
+  `1.0.0+bb34dc15`, também no ambiente da API (`APP_VERSION`).
+- Depois: imagens em execução iguais a `latest`, zero eventos de nível >= 50
+  desde o boot, 29 permissões internas e as três novas concedidas a Super
+  Admin, Suporte Técnico, Comercial/Financeiro e Desenvolvedor (o Auditor
+  ficou sem a Caixa de Entrada), 160 migrations. Pela internet, 34/34:
+  saúde, páginas, versão no login, `www` 301, Prêmio 404, rotas novas do
+  portal e gravações das telas embutidas com 401 sem sessão, login e
+  manifesto do Admin, e a sessão pública da demonstração (84 indicadores,
+  Visão 360, Painel Executivo, busca, Meu Dia, escrita 403).
+- Logs desta publicação em `/tmp/g360-portal-release-20261201` na Vultr.
