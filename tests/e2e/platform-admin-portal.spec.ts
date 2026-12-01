@@ -209,6 +209,27 @@ test.describe('Portal Admin Global', () => {
     expect(background).not.toBe('rgb(255, 255, 255)');
   });
 
+  test('só o conteúdo rola: o menu continua até o fim da tela', async ({ page }) => {
+    await setup(page);
+    for (const viewport of [{ width: 1920, height: 880 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto('/platform-admin');
+      await expect(page.getByText('Saúde da plataforma')).toBeVisible();
+      await expect(page.getByRole('table', { name: /Entradas por dia/ })).toBeAttached();
+      const main = page.locator('#admin-content');
+      expect(await main.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
+      // Leva o conteúdo e a página até o fim: a página em si não pode se mover.
+      await main.evaluate((element) => element.scrollTo({ top: element.scrollHeight }));
+      await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      expect(await page.evaluate(() => [window.scrollY, document.documentElement.scrollHeight])).toEqual([0, viewport.height]);
+      const edge = viewport.width >= 1024
+        ? page.locator('aside').filter({ has: page.getByRole('navigation', { name: 'Seções do Admin Global' }) })
+        : page.getByRole('navigation', { name: 'Atalhos do Admin Global' });
+      const box = await edge.boundingBox();
+      expect(Math.round((box?.y ?? 0) + (box?.height ?? 0))).toBe(viewport.height);
+    }
+  });
+
   test('no celular a navegação e as telas cabem na largura', async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 780 });
     await setup(page);

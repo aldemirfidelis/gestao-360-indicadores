@@ -131,6 +131,10 @@
   }
 
   .workspace-main {
+    /* A área de conteúdo é o único trecho que rola. Sem um ancestral posicionado,
+       elementos absolutos (ex.: textos `sr-only`) escapam dela, aumentam a altura da
+       página e, no fim da rolagem, o shell inteiro sobe deixando uma faixa vazia. */
+    position: relative;
     background: radial-gradient(ellipse 52rem 25rem at 78% 0%, hsl(var(--workspace-accent-soft) / 0.8), transparent 74%);
   }
 

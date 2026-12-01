@@ -21,7 +21,7 @@ export function DailyColumns({ data, label, valueLabel }: { data: Array<{ day: s
   const height = 210;
 
   return (
-    <figure className="min-w-0">
+    <figure className="relative min-w-0">
       <div className="relative flex min-w-0 gap-2" role="img" aria-label={`${label}. Detalhes na tabela a seguir.`} aria-describedby={tableId}>
         <div aria-hidden="true" className="flex shrink-0 flex-col justify-between pb-6 text-right text-[11px] tabular-nums text-muted-foreground" style={{ height }}>
           {[...ticks].reverse().map((tick) => <span key={tick}>{formatNumber(tick)}</span>)}
@@ -71,11 +71,15 @@ export function DailyColumns({ data, label, valueLabel }: { data: Array<{ day: s
           </div>
         </div>
       </div>
-      <table id={tableId} className="sr-only">
-        <caption>{label}</caption>
-        <thead><tr><th scope="col">Dia</th><th scope="col">{valueLabel}</th></tr></thead>
-        <tbody>{data.map((item) => <tr key={item.day}><td>{formatDayMonth(item.day)}</td><td>{item.value}</td></tr>)}</tbody>
-      </table>
+      {/* Uma <table> não encolhe para 1 px com `sr-only` (a altura de tabela é mínima e
+          overflow não a recorta); o bloco em volta é que a reduz e recorta de fato. */}
+      <div className="sr-only">
+        <table id={tableId}>
+          <caption>{label}</caption>
+          <thead><tr><th scope="col">Dia</th><th scope="col">{valueLabel}</th></tr></thead>
+          <tbody>{data.map((item) => <tr key={item.day}><td>{formatDayMonth(item.day)}</td><td>{item.value}</td></tr>)}</tbody>
+        </table>
+      </div>
     </figure>
   );
 }
