@@ -1,0 +1,22 @@
+{
+  "id": "/platform-admin",
+  "name": "Gestão 360 · Admin Global",
+  "short_name": "G360 Admin",
+  "description": "Administração global da plataforma Gestão 360.",
+  "start_url": "/platform-admin?source=pwa",
+  "scope": "/platform-admin",
+  "display": "standalone",
+  "lang": "pt-BR",
+  "background_color": "#f6f8fb",
+  "theme_color": "#f6f8fb",
+  "icons": [
+    { "src": "/icons/icon-192x192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512x512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Empresas", "url": "/platform-admin?section=companies" },
+    { "name": "Usuários e permissões", "url": "/platform-admin?section=users" },
+    { "name": "Caixa de Entrada", "url": "/platform-admin?section=inbox" }
+  ]
+}

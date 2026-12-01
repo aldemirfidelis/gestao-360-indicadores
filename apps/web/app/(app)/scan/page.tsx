@@ -10,7 +10,7 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/select';
 import { api } from '@/lib/api';
-import { onQueueChange, pendingCount, sendOrQueue, startOfflineSync } from '@/lib/offline-queue';
+import { onQueueChange, pendingCount, sendOrQueue } from '@/lib/offline-queue';
 import type { QrType } from '@/lib/qr';
 
 type Phase =
@@ -44,7 +44,6 @@ function ScanInner() {
   const handledRef = useRef(false);
 
   useEffect(() => {
-    startOfflineSync();
     const refresh = () => { void pendingCount().then(setPending); };
     refresh();
     const off = onQueueChange(refresh);

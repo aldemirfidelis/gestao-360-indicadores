@@ -302,6 +302,24 @@ export default function UsersPage() {
     }));
   };
 
+  const canEditUser = (user: (typeof filteredUsers)[number]) => canUpdate && (me?.role === 'SUPER_ADMIN' || user.role !== 'SUPER_ADMIN');
+  const userStatus = (user: (typeof filteredUsers)[number]) => (
+    <StatusBadge value={user.active ? 'ACTIVE' : 'CANCELLED'} label={user.status === 'BLOCKED' ? 'Bloqueado' : user.status === 'PENDING' ? 'Pendente' : user.active ? 'Ativo' : 'Inativo'} />
+  );
+
+  function userActions(user: (typeof filteredUsers)[number]) {
+    return (
+      <>
+        <Button variant="outline" size="sm" className="max-lg:min-h-10" onClick={() => openUser(user)} aria-label={`Editar ${user.name}`}>
+          <Edit aria-hidden="true" className="mr-1.5 size-4" /> Editar
+        </Button>
+        <Button variant="ghost" size="sm" className="max-lg:min-h-10" disabled={toggleActive.isPending} onClick={() => toggleActive.mutate({ id: user.id, active: !user.active })}>
+          {user.active ? 'Inativar' : 'Ativar'}
+        </Button>
+      </>
+    );
+  }
+
   return (
     <div>
       <PageHeader
@@ -348,6 +366,8 @@ export default function UsersPage() {
           <div className="relative max-w-xl">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              type="search"
+              aria-label="Pesquisar usuários"
               className="pl-9"
               placeholder="Pesquisar por nome, e-mail, perfil, filial ou setor..."
               value={search}
@@ -355,7 +375,32 @@ export default function UsersPage() {
             />
           </div>
         </div>
-        <div className="overflow-x-auto">
+        <ul className="space-y-2.5 p-3 lg:hidden">
+          {filteredUsers.map((u) => (
+            <li key={u.id} className="rounded-xl border bg-background/60 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <h3 className="break-words text-sm font-semibold">{u.name}</h3>
+                  <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{displayLogin(u.email)}</p>
+                </div>
+                {userStatus(u)}
+              </div>
+              <p className="mt-2 text-xs text-muted-foreground">{u.accessProfile?.name ?? getRoleDefinition(u.role)?.label ?? ROLE_LABEL[u.role] ?? u.role}{u.defaultNode?.name ? ` · ${u.defaultNode.name}` : ''}</p>
+              <details className="mt-2 text-xs">
+                <summary className="min-h-8 cursor-pointer py-1.5 text-muted-foreground">Dados de acesso</summary>
+                <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 rounded-lg bg-muted/50 p-2">
+                  <dt className="text-muted-foreground">Cargo</dt><dd>{u.jobTitle || '—'}</dd>
+                  <dt className="text-muted-foreground">Filial</dt><dd>{u.branch?.name || '—'}</dd>
+                  <dt className="text-muted-foreground">Papel</dt><dd>{getRoleDefinition(u.role)?.label ?? ROLE_LABEL[u.role] ?? u.role}</dd>
+                  <dt className="text-muted-foreground">Último acesso</dt><dd>{formatDate(u.lastLoginAt)}</dd>
+                  <dt className="text-muted-foreground">Permissões individuais</dt><dd>{u.permissions?.length ?? 0}</dd>
+                </dl>
+              </details>
+              {canEditUser(u) && <div className="mt-2 flex flex-wrap gap-2">{userActions(u)}</div>}
+            </li>
+          ))}
+        </ul>
+        <div className="hidden overflow-x-auto lg:block">
           <table className="table-modern">
             <thead>
               <tr>
@@ -406,24 +451,10 @@ export default function UsersPage() {
                     )}
                   </td>
                   <td className="text-xs">{formatDate(u.lastLoginAt)}</td>
-                  <td><StatusBadge value={u.active ? 'ACTIVE' : 'CANCELLED'} label={u.status === 'BLOCKED' ? 'Bloqueado' : u.status === 'PENDING' ? 'Pendente' : u.active ? 'Ativo' : 'Inativo'} /></td>
+                  <td>{userStatus(u)}</td>
                   <td className="text-right">
                     <div className="flex justify-end gap-2">
-                      {canUpdate && (me?.role === 'SUPER_ADMIN' || u.role !== 'SUPER_ADMIN') && (
-                        <Button variant="outline" size="sm" onClick={() => openUser(u)}>
-                          <Edit className="mr-2 h-4 w-4" />
-                          Editar
-                        </Button>
-                      )}
-                      {canUpdate && (me?.role === 'SUPER_ADMIN' || u.role !== 'SUPER_ADMIN') && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleActive.mutate({ id: u.id, active: !u.active })}
-                        >
-                          {u.active ? 'Inativar' : 'Ativar'}
-                        </Button>
-                      )}
+                      {canEditUser(u) && userActions(u)}
                     </div>
                   </td>
                 </tr>

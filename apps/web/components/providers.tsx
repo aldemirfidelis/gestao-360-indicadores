@@ -7,7 +7,7 @@ import { Toaster } from 'sonner';
 import { AuthProvider } from '@/components/auth/auth-provider';
 import { PortalConfigProvider } from '@/components/portal-admin/portal-config-provider';
 import { CompanyBrandingProvider } from '@/components/brand/company-branding-provider';
-import { PwaManager } from '@/components/pwa/pwa-manager';
+import { PwaProvider } from '@/components/pwa/pwa-manager';
 import { SiteTracker } from '@/components/marketing/site-tracker';
 
 export function Providers({ children }: { children: ReactNode }) {
@@ -25,10 +25,11 @@ export function Providers({ children }: { children: ReactNode }) {
         <AuthProvider>
           <PortalConfigProvider>
             <CompanyBrandingProvider>
-              {children}
-              <Toaster position="top-right" richColors />
-              <PwaManager />
-              <SiteTracker />
+              <PwaProvider>
+                {children}
+                <Toaster position="top-right" richColors />
+                <SiteTracker />
+              </PwaProvider>
             </CompanyBrandingProvider>
           </PortalConfigProvider>
         </AuthProvider>

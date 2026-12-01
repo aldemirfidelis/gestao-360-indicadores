@@ -19,14 +19,14 @@ export function SectionCard({
 }) {
   return (
     <Card className={className}>
-      <CardHeader className="flex flex-col gap-3 space-y-0 border-b border-border/60 px-4 py-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <CardHeader className="flex flex-col gap-3 space-y-0 px-4 pb-1 pt-4 sm:flex-row sm:items-start sm:justify-between sm:gap-4 sm:px-5">
         <div className="min-w-0">
-          <CardTitle className="text-[13px] font-semibold uppercase tracking-[0.06em]">{title}</CardTitle>
-          {description && <div className="mt-1 text-xs text-muted-foreground">{description}</div>}
+          <CardTitle className="text-[15px] font-semibold leading-snug">{title}</CardTitle>
+          {description && <div className="mt-1 text-sm leading-snug text-muted-foreground">{description}</div>}
         </div>
         {actions && <div className="shrink-0">{actions}</div>}
       </CardHeader>
-      <CardContent className={cn('p-4', contentClassName)}>{children}</CardContent>
+      <CardContent className={cn('p-4 sm:p-5', contentClassName)}>{children}</CardContent>
     </Card>
   );
 }

@@ -1,11 +1,9 @@
 'use client';
 
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import Image from 'next/image';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
 import {
-  Bell,
   BookOpenText,
   CalendarDays,
   Columns3,
@@ -24,6 +22,7 @@ import { PageHeader } from '@/components/shell/page-header';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { CreateTaskDialog } from './create-task-dialog';
@@ -40,14 +39,13 @@ import {
   type TaskView,
 } from './task-types';
 import { TaskCalendarView, TaskListView, TaskTimelineView, TaskWikiView } from './task-views';
-import { initials } from './task-utils';
 
 const VIEWS: Array<{ value: TaskView; label: string; icon: typeof Columns3 }> = [
   { value: 'kanban', label: 'Kanban', icon: Columns3 },
   { value: 'list', label: 'Lista', icon: LayoutList },
   { value: 'calendar', label: 'Calendário', icon: CalendarDays },
   { value: 'timeline', label: 'Cronograma', icon: GanttChartSquare },
-  { value: 'wiki', label: 'Wiki / Página do Projeto', icon: BookOpenText },
+  { value: 'wiki', label: 'Wiki do projeto', icon: BookOpenText },
 ];
 
 export function TasksWorkspace() {
@@ -215,14 +213,13 @@ export function TasksWorkspace() {
   return (
     <div className="space-y-4">
       <PageHeader
-        eyebrow="Tarefas — Central de Trabalho"
-        title="Central de Trabalho da Equipe"
-        description={compactHeader ? undefined : 'Todas as tarefas manuais e automáticas da empresa organizadas em um quadro visual, simples e interativo.'}
+        title="Tarefas"
+        description={compactHeader ? undefined : 'Organize o trabalho da equipe e acompanhe as entregas.'}
         compact={compactHeader}
         summary={data && showSummary ? <TaskSummaryCards summary={data.summary} /> : null}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => setFiltersOpen((open) => !open)}>
+            <Button variant="outline" size="sm" aria-expanded={filtersOpen} onClick={() => setFiltersOpen((open) => !open)}>
               <SlidersHorizontal className="mr-2 h-4 w-4" />Filtros
             </Button>
             <Button variant="outline" size="sm" onClick={() => setPersonalizeOpen(true)}>
@@ -231,12 +228,6 @@ export function TasksWorkspace() {
             <Button size="sm" disabled={user?.isDemo} onClick={() => openCreate()}>
               <Plus className="mr-2 h-4 w-4" />Nova tarefa
             </Button>
-            <Button variant="ghost" size="icon" title="Abrir alertas" onClick={() => router.push('/meu-dia')}>
-              <Bell className="h-4 w-4" />
-            </Button>
-            <span className="grid h-9 w-9 place-items-center overflow-hidden rounded-full border-2 border-background bg-primary text-xs font-semibold text-primary-foreground shadow-sm" title={user?.name}>
-              {user?.avatarUrl ? <Image src={user.avatarUrl} alt={user.name} width={36} height={36} unoptimized className="h-full w-full object-cover" /> : initials(user?.name)}
-            </span>
           </div>
         }
       >
@@ -246,11 +237,17 @@ export function TasksWorkspace() {
             <Input
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              className="h-11 bg-background/80 pl-10 shadow-sm"
-              placeholder="Pesquisar tarefas, documentos, pessoas..."
+              className="h-10 bg-card pl-10"
+              aria-label="Pesquisar tarefas"
+              type="search"
+              placeholder="Tarefa, documento ou pessoa"
             />
           </label>
-          <div className="flex items-center gap-1 overflow-x-auto rounded-xl border bg-background/75 p-1">
+          <div className="flex min-w-0 items-center gap-2">
+          <NativeSelect aria-label="Visualização das tarefas" className="w-auto flex-1 md:hidden" value={view} onChange={(event) => changeView(event.target.value as TaskView)}>
+            {VIEWS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </NativeSelect>
+          <div role="group" aria-label="Visualização das tarefas" className="hidden min-w-0 items-center gap-1 overflow-x-auto rounded-xl border bg-card p-1 md:flex">
             {VIEWS.map((item) => {
               const Icon = item.icon;
               return (
@@ -258,6 +255,7 @@ export function TasksWorkspace() {
                   key={item.value}
                   type="button"
                   onClick={() => changeView(item.value)}
+                  aria-pressed={view === item.value}
                   className={cn(
                     'inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-3 text-xs font-medium transition',
                     view === item.value ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
@@ -268,9 +266,10 @@ export function TasksWorkspace() {
               );
             })}
           </div>
-          <Button variant="ghost" size="icon" onClick={() => refresh.mutate()} disabled={user?.isDemo || refresh.isPending} title="Atualizar tarefas automáticas">
+          <Button variant="ghost" size="icon" onClick={() => refresh.mutate()} disabled={user?.isDemo || refresh.isPending} aria-label="Atualizar tarefas automáticas" title="Atualizar tarefas automáticas">
             <RefreshCw className={cn('h-4 w-4', refresh.isPending && 'animate-spin')} />
           </Button>
+          </div>
         </div>
       </PageHeader>
 

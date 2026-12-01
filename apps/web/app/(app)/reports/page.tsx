@@ -124,11 +124,8 @@ export default function ReportsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Visualização"
-        tone="view"
-        title="Relatórios e exportação"
-        description="Relatórios executivos, históricos, indicadores, planos de ação e dados para auditoria."
-        breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Visualização', href: '/visualization' }, { label: 'Relatórios' }]}
+        title="Relatórios"
+        description="Gere o relatório executivo ou baixe os dados para análise."
         actions={
           <>
             <Button variant="outline" onClick={() => window.print()}>
@@ -143,8 +140,8 @@ export default function ReportsPage() {
         }
         summary={
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            <MetricCard title="Indicadores" value={formatNumber(overview.data?.totalIndicators)} description="Base do relatório" icon={<FileSpreadsheet className="h-4 w-4" />} tone="blue" href="/indicators" />
-            <MetricCard title="Atingimento geral" value={formatPercent(overview.data?.generalAttainment)} description="Resumo executivo" icon={<FileText className="h-4 w-4" />} tone="green" href="/visualization" />
+            <MetricCard title="Indicadores" value={formatNumber(overview.data?.totalIndicators)} icon={<FileSpreadsheet className="h-4 w-4" />} tone="blue" href="/indicators" />
+            <MetricCard title="Atingimento geral" value={formatPercent(overview.data?.generalAttainment)} icon={<FileText className="h-4 w-4" />} tone="green" href="/visualization" />
             <MetricCard title="Ações em aberto" value={formatNumber(overview.data?.openActions)} description={`${formatNumber(overview.data?.overdueActions)} atrasadas`} icon={<SlidersHorizontal className="h-4 w-4" />} tone="yellow" href="/actions" />
           </div>
         }

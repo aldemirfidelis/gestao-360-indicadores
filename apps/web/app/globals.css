@@ -5,6 +5,12 @@
 @source "../components";
 @source "../lib";
 
+@media (pointer: coarse) {
+  :is(.mobile-workspace, [role="dialog"]) :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) {
+    font-size: 16px;
+  }
+}
+
 /* Tailwind 4 passou a usar o cursor padrão em botões; mantém a "mãozinha" da versão anterior. */
 @layer base {
   button:not(:disabled),
@@ -107,7 +113,68 @@
 
 @layer components {
   .enterprise-shell {
+    --workspace-accent: 238 57% 48%;
+    --workspace-accent-soft: 234 76% 96%;
+    --primary: 238 55% 43%;
+    --primary-foreground: 0 0% 100%;
+    --ring: 238 63% 50%;
     background: hsl(var(--background));
+  }
+
+  .dark .enterprise-shell {
+    --workspace-accent: 230 89% 77%;
+    --workspace-accent-soft: 232 36% 19%;
+    --primary: 230 89% 77%;
+    --primary-foreground: 234 54% 17%;
+    --ring: 230 89% 77%;
+    --muted-foreground: 217 18% 68%;
+  }
+
+  .workspace-main {
+    background: radial-gradient(ellipse 52rem 25rem at 78% 0%, hsl(var(--workspace-accent-soft) / 0.8), transparent 74%);
+  }
+
+  .mobile-workspace {
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  }
+
+  @media (min-width: 64rem) {
+    .workspace-main { scrollbar-gutter: stable; }
+  }
+
+  .workspace-sidebar {
+    background:
+      radial-gradient(ellipse at 5% 0%, hsl(var(--shell-bg-soft) / 0.85), transparent 55%),
+      hsl(var(--shell-bg));
+  }
+
+  .workspace-nav-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: hsl(var(--shell-muted) / 0.3) transparent;
+  }
+
+  .workspace-hero {
+    color: white;
+    background:
+      radial-gradient(ellipse at 90% -45%, hsl(221 88% 69% / 0.62), transparent 63%),
+      radial-gradient(ellipse at 72% 150%, hsl(236 72% 61% / 0.58), transparent 65%),
+      linear-gradient(104deg, hsl(230 49% 20%), hsl(235 62% 34%));
+  }
+
+  .login-orbit > span {
+    position: absolute;
+    inset: 0;
+    border-radius: 50%;
+    border: 1px solid hsl(230 97% 86% / 0.28);
+  }
+
+  .login-orbit > span:nth-child(2) { inset: 12%; }
+  .login-orbit > span:nth-child(3) { inset: 25%; }
+
+  .enterprise-shell .panel {
+    border-radius: 0.875rem;
+    border-color: hsl(var(--border) / 0.85);
+    box-shadow: 0 2px 4px hsl(222 35% 12% / 0.035);
   }
 
   .panel {

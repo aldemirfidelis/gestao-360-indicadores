@@ -39,14 +39,24 @@ export function NotificationsBell() {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
     const onClick = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setOpen(false);
+      trigger.current?.focus();
+    };
     document.addEventListener('mousedown', onClick);
-    return () => document.removeEventListener('mousedown', onClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClick);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [open]);
 
   const count = useQuery<{ unread: number }>({
@@ -115,12 +125,14 @@ export function NotificationsBell() {
   return (
     <div className="relative" ref={ref}>
       <Button
+        ref={trigger}
         variant="ghost"
         size="icon"
         onClick={() => setOpen((v) => !v)}
         aria-label="Notificações"
+        aria-expanded={open}
         title="Notificações"
-        className="relative h-9 w-9"
+        className="relative size-9 rounded-lg text-muted-foreground"
       >
         {unread > 0 ? <BellRing className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
         {unread > 0 && (
@@ -131,7 +143,7 @@ export function NotificationsBell() {
       </Button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-50 w-80 overflow-hidden rounded-lg border border-border bg-card p-4 shadow-lg sm:w-96 text-foreground text-left">
+        <div className="absolute right-0 top-11 z-50 w-96 max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-xl border bg-popover p-4 text-left text-popover-foreground shadow-[0_16px_38px_#10182826] max-sm:fixed max-sm:inset-x-3 max-sm:top-[calc(3.25rem+env(safe-area-inset-top))] max-sm:w-auto">
           <div className="flex items-center justify-between border-b border-border/60 pb-2 mb-3">
             <div>
               <span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground block">

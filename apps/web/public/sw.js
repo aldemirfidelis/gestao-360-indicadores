@@ -3,22 +3,22 @@
  * - Recebe Web Push e exibe notificacoes nativas (Android e iOS 16.4+ instalado).
  * - Mantem-se conservador: NAO faz cache de API/auth; apenas um fallback offline para navegacao.
  */
-const SW_VERSION = 'g360-sw-v1';
 const OFFLINE_FALLBACK = `
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
 <title>Sem conexão — Gestão 360</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;
-background:#081023;color:#e2e8f0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;text-align:center}
-.box{padding:24px;max-width:420px}h1{font-size:20px;margin:12px 0 6px}p{color:#94a3b8;font-size:14px;line-height:1.5}
-button{margin-top:18px;padding:10px 18px;border:0;border-radius:12px;background:linear-gradient(90deg,#06b6d4,#2563eb);
-color:#fff;font-weight:700;font-size:14px}</style></head>
-<body><div class="box"><div style="font-size:42px">📡</div>
-<h1>Você está offline</h1><p>Não foi possível carregar a página. Verifique sua conexão e tente novamente.</p>
-<button onclick="location.reload()">Tentar de novo</button></div></body></html>`;
+<style>
+body{margin:0;min-height:100dvh;display:grid;place-items:center;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);box-sizing:border-box;background:#f6f8fb;color:#182044;font:16px system-ui,sans-serif;text-align:center}
+main{max-width:24rem;padding:24px}h1{font-size:1.75rem;margin:0}p{color:#566078;line-height:1.5}
+a{display:inline-flex;align-items:center;min-height:44px;margin-top:8px;padding:0 16px;border-radius:12px;background:#3935a8;color:white;text-decoration:none;font-weight:600}
+@media(prefers-color-scheme:dark){body{background:#0c101b;color:#f5f7ff}p{color:#b7c1d7}}
+</style></head>
+<body><main><h1>Sem conexão</h1><p>Conecte-se para abrir esta página e atualizar os dados do Gestão 360.</p>
+<a href="">Tentar novamente</a></main></body></html>`;
 
-self.addEventListener('install', () => {
-  self.skipWaiting();
+self.addEventListener('install', (event) => {
+  event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
@@ -27,11 +27,15 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
-  // So tratamos navegacoes (HTML). Tudo o mais segue o fluxo normal da rede.
-  if (req.mode !== 'navigate') return;
+  const url = new URL(req.url);
+  if (req.mode !== 'navigate' || req.method !== 'GET' || url.origin !== self.location.origin ||
+      url.pathname === '/api' || url.pathname.startsWith('/api/')) return;
   event.respondWith(
     fetch(req).catch(
-      () => new Response(OFFLINE_FALLBACK, { headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+      () => new Response(OFFLINE_FALLBACK, {
+        status: 503,
+        headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+      }),
     ),
   );
 });
@@ -50,25 +54,40 @@ self.addEventListener('push', (event) => {
     badge: '/icons/icon-192x192.png',
     tag: payload.tag || 'g360-notification',
     renotify: Boolean(payload.tag),
-    data: { url: payload.link || payload.url || '/', ...(payload.data || {}) },
+    data: { ...(payload.data || {}), url: payload.link || payload.url || payload.data?.url || '/meu-dia' },
     vibrate: [80, 40, 80],
   };
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
+function localDestination(value) {
+  try {
+    const url = new URL(value || '/meu-dia', self.location.origin);
+    if (url.origin === self.location.origin && !url.username && !url.password &&
+        url.pathname !== '/api' && !url.pathname.startsWith('/api/')) return url;
+  } catch { /* usa a página inicial */ }
+  return new URL('/meu-dia', self.location.origin);
+}
+
+function surface(path) {
+  if (path === '/platform-admin' || path.startsWith('/platform-admin/')) return 'admin';
+  return path === '/totem' ? 'totem' : 'company';
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const targetUrl = (event.notification.data && event.notification.data.url) || '/';
-  event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientsArr) => {
-      for (const client of clientsArr) {
-        if ('focus' in client) {
-          client.navigate(targetUrl).catch(() => {});
-          return client.focus();
-        }
-      }
-      if (self.clients.openWindow) return self.clients.openWindow(targetUrl);
-      return undefined;
-    }),
-  );
+  const target = localDestination(event.notification.data?.url);
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const exact = windows.find((client) => client.url === target.href);
+    if (exact) return exact.focus();
+    const matching = windows.find((client) => surface(new URL(client.url).pathname) === surface(target.pathname));
+    if (matching) {
+      try {
+        const handled = await matching.navigate(target.href);
+        if (handled) return handled.focus();
+      } catch { /* abre uma janela se a anterior já tiver sido fechada */ }
+    }
+    return self.clients.openWindow(target.href);
+  })());
 });

@@ -385,11 +385,8 @@ export default function IndicatorsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Gestão"
-        tone="admin"
         title="Indicadores"
-        description="Gerencie os indicadores, metas, realizados e vínculos organizacionais."
-        breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Gestão' }, { label: 'Indicadores' }]}
+        description="Acompanhe metas e encontre o que precisa de lançamento ou atenção."
         actions={
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" onClick={() => indicators.refetch()}>
@@ -403,7 +400,7 @@ export default function IndicatorsPage() {
             {canCreate && (
               <Button onClick={openCreate}>
                 <Plus className="mr-2 h-4 w-4" />
-                Incluir Indicador
+                Novo indicador
               </Button>
             )}
           </div>
@@ -420,24 +417,25 @@ export default function IndicatorsPage() {
 
       <section className="panel mb-6 p-4">
         {/* Main Toolbar */}
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div className="flex flex-1 min-w-[280px] flex-col gap-1.5">
-            <Label htmlFor="search-indicator">Buscar Indicador</Label>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="flex min-w-0 flex-[2_1_16rem] flex-col gap-1.5">
+            <Label htmlFor="search-indicator" className="text-xs">Buscar indicador</Label>
             <div className="relative">
               <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
               <Input
                 id="search-indicator"
                 value={filters.search}
                 onChange={(e) => setFilters((prev) => ({ ...prev, search: e.target.value }))}
-                placeholder="Buscar por nome, código, área ou responsável..."
+                type="search"
+                placeholder="Nome, código, área ou responsável"
                 className="pl-9"
               />
             </div>
           </div>
           
           <div className="flex flex-col gap-1.5">
-            <Label>Filtrar por Farol</Label>
-            <div className="flex flex-wrap gap-1.5">
+            <span className="text-xs font-medium">Farol</span>
+            <div role="group" aria-label="Farol" className="flex flex-wrap gap-1">
               {(['GREEN', 'YELLOW', 'RED', 'GRAY'] as const).map((light) => {
                 const label = LIGHT_LABEL[light] ?? light;
                 const isSelected = filters.light === light;
@@ -453,6 +451,8 @@ export default function IndicatorsPage() {
                     )}
                     onClick={() => setFilters((prev) => ({ ...prev, light: prev.light === light ? '' : light }))}
                     aria-label={`Filtrar ${label}`}
+                    aria-pressed={isSelected}
+                    title={label}
                   >
                     <StatusLight light={light} />
                     <span className="text-xs font-medium hidden sm:inline">{label}</span>
@@ -469,10 +469,10 @@ export default function IndicatorsPage() {
               size="sm"
               className="h-9 gap-2"
               onClick={() => setFiltersOpen(!filtersOpen)}
+              aria-expanded={filtersOpen}
             >
               <Sliders className="h-4 w-4" />
-              <span className="hidden md:inline">Filtros Avançados</span>
-              <span className="md:hidden">Filtros</span>
+              Filtros
             </Button>
             
             {(filters.companyId || filters.areaMacroId || filters.areaMicroId || filters.status || filters.type || filters.periodicity || filters.responsibleUserId || filters.light || filters.search) && (

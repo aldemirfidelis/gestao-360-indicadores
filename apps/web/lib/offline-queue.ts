@@ -98,10 +98,11 @@ export async function sendOrQueue(req: { path: string; method?: string; body?: u
 }
 
 /** Reenvia a fila em ordem. Para no primeiro erro de rede (ainda sem internet). */
-export async function flush(): Promise<{ sent: number; remaining: number }> {
+export async function flush(isActive = () => true): Promise<{ sent: number; remaining: number }> {
   const items = await listQueue();
   let sent = 0;
   for (const it of items) {
+    if (!isActive()) break;
     try {
       await api(it.path, { method: it.method as any, json: it.body as any });
       await remove(it.id);
@@ -117,11 +118,19 @@ export async function flush(): Promise<{ sent: number; remaining: number }> {
   return { sent, remaining: await pendingCount() };
 }
 
-let started = false;
-/** Liga o reenvio automático ao reconectar. Chamar uma vez no cliente. */
-export function startOfflineSync(): void {
-  if (started || typeof window === 'undefined') return;
-  started = true;
-  window.addEventListener('online', () => { void flush(); });
-  if (navigator.onLine) void flush();
+/** Liga o reenvio enquanto o ambiente da empresa estiver aberto. */
+export function startOfflineSync(): () => void {
+  let active = true;
+  let running = false;
+  const retry = () => {
+    if (!active || running || !navigator.onLine) return;
+    running = true;
+    void flush(() => active).catch(() => undefined).finally(() => { running = false; });
+  };
+  window.addEventListener('online', retry);
+  retry();
+  return () => {
+    active = false;
+    window.removeEventListener('online', retry);
+  };
 }

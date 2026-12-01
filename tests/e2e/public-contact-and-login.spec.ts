@@ -30,6 +30,10 @@ test.describe('login, documentos legais e contatos públicos', () => {
     await expect(identifier).toBeFocused();
     await expect(identifier).toHaveAccessibleDescription('Informe seu e-mail, CPF ou matrícula.');
     await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await page.getByRole('button', { name: 'Mostrar senha' }).click();
+    await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('type', 'text');
+    await page.getByRole('button', { name: 'Ocultar senha' }).click();
+    await expect(page.getByLabel('Senha', { exact: true })).toHaveAttribute('type', 'password');
     await identifier.fill('matricula-teste');
     await page.getByLabel('Senha', { exact: true }).fill('exemplo-teste');
     await submit.click();

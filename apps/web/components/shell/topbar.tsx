@@ -5,7 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { ChangeEvent } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Building2, Camera, Check, ChevronsUpDown, Home, KeyRound, LifeBuoy, LogOut, Menu, Moon, Search, Sun } from 'lucide-react';
+import { Building2, Camera, Check, ChevronDown, ChevronRight, ChevronsUpDown, Home, KeyRound, LifeBuoy, LogOut, Menu, Moon, Search, Sun } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -26,6 +26,7 @@ import { UserAvatar } from '@/components/communication/user-avatar';
 import { api } from '@/lib/api';
 import { BrandLogo } from '@/components/brand/brand-logo';
 import { CompanyLogo } from '@/components/brand/company-logo';
+import { InstallAppButton } from '@/components/pwa/pwa-manager';
 
 interface SearchResult {
   id: string;
@@ -37,7 +38,7 @@ interface SearchResult {
 }
 
 export function Topbar() {
-  const { setTheme, theme } = useTheme();
+  const { setTheme, resolvedTheme } = useTheme();
   const { user, logout, refreshUser } = useAuth();
   const pathname = usePathname();
   const [search, setSearch] = useState('');
@@ -50,7 +51,8 @@ export function Topbar() {
   const profileRef = useRef<HTMLDivElement | null>(null);
   const sections = visibleAllNavSections(user);
   const section = sections.find((s) => s.items.some((i) => isActivePath(pathname, i.href, i.exact)));
-  const profileRole = user?.accessProfile?.name ?? user?.jobTitle ?? user?.role ?? '-';
+  const profileRole = user?.accessProfile?.name ?? user?.jobTitle;
+  const changeTheme = () => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark');
 
   useEffect(() => {
     if (/Mac|iPhone|iPad/i.test(navigator.platform)) setShortcutKey('⌘');
@@ -65,12 +67,14 @@ export function Topbar() {
         setSearchOpen(true);
         return;
       }
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || document.querySelector('[data-pwa-install-guide]')) return;
       setSearchOpen(false);
       setProfileOpen(false);
     }
     function handleClickOutside(event: MouseEvent) {
-      if (profileRef.current && !profileRef.current.contains(event.target as Node)) setProfileOpen(false);
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest('[data-pwa-install-guide]')) return;
+      if (profileRef.current && !profileRef.current.contains(target)) setProfileOpen(false);
     }
     document.addEventListener('keydown', handleKeyDown);
     document.addEventListener('mousedown', handleClickOutside);
@@ -128,36 +132,36 @@ export function Topbar() {
   };
 
   return (
-    <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-[hsl(var(--shell-border)/0.5)] bg-[hsl(var(--shell-bg))] px-3 pt-[env(safe-area-inset-top)] [height:calc(3.5rem+env(safe-area-inset-top))] backdrop-blur lg:px-6">
+    <header className="relative z-30 grid shrink-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 border-b border-border/85 bg-card/95 px-3 pb-2 pt-[calc(0.375rem+env(safe-area-inset-top))] text-foreground backdrop-blur sm:min-h-[65px] sm:grid-cols-[auto_minmax(0,auto)_minmax(8rem,1fr)_auto] sm:gap-3 sm:py-2 lg:grid-cols-[minmax(9rem,auto)_minmax(9rem,1fr)_auto] lg:px-7">
       <Dialog open={menuOpen} onOpenChange={setMenuOpen}>
         <DialogTrigger asChild>
-          <Button variant="ghost" size="icon" className="lg:hidden text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]" aria-label="Abrir menu">
-            <Menu className="h-4 w-4" />
+          <Button variant="ghost" size="icon" className="size-10 rounded-lg text-muted-foreground lg:hidden" aria-label="Abrir menu">
+            <Menu className="size-5" />
           </Button>
         </DialogTrigger>
-        <DialogContent className="left-2 top-2 h-[calc(100vh-1rem)] max-w-[300px] translate-x-0 translate-y-0 p-0">
-          <DialogHeader className="border-b border-[hsl(var(--shell-border)/0.5)] px-4 py-3 bg-[hsl(var(--shell-bg))] text-[hsl(var(--shell-foreground))]">
+        <DialogContent aria-describedby={undefined} className="workspace-sidebar left-2 top-2 flex h-[calc(100dvh-1rem)] max-h-none w-[min(340px,calc(100vw-1rem))] translate-x-0 translate-y-0 flex-col gap-0 overflow-hidden rounded-2xl border-white/10 p-0 text-[hsl(var(--shell-foreground))] [&>button]:text-white">
+          <DialogHeader className="shrink-0 border-b border-white/12 px-4 py-4">
             <DialogTitle className="flex items-center gap-2 text-sm text-[hsl(var(--shell-foreground))]">
-              <BrandLogo variant="horizontal" size="sm" theme="dark" animated={true} />
+              <span className="sr-only">Menu do Gestão 360</span>
+              <BrandLogo variant="horizontal" size="sm" theme="dark" />
               <CompanyLogo imgClassName="h-6 max-w-[80px]" />
             </DialogTitle>
           </DialogHeader>
-          <div className="bg-[hsl(var(--shell-bg))] h-full">
-            <AccordionNavigation mobile onNavigate={() => setMenuOpen(false)} />
-          </div>
+          <AccordionNavigation mobile onNavigate={() => setMenuOpen(false)} />
         </DialogContent>
       </Dialog>
 
-      <div className="hidden min-w-[140px] lg:block">
-        <div className="text-[10px] font-medium uppercase tracking-[0.14em] text-[hsl(var(--shell-muted))]">
-          {section?.heading ?? 'Início'}
-        </div>
+      <div className="flex min-w-0 items-center gap-2">
+        {user?.role === 'SUPER_ADMIN' ? <CompanySwitcher /> : (
+          <div className="flex min-w-0 items-center gap-2">
+            <BrandLogo variant="icon" size="sm" className="size-7 shrink-0 lg:hidden" />
+            <span className="truncate text-sm font-semibold tracking-tight">{user?.activeCompany?.name ?? section?.heading ?? 'Gestão 360'}</span>
+          </div>
+        )}
       </div>
 
-      <CompanySwitcher />
-
       <div
-        className="min-w-0 flex-1 sm:relative lg:max-w-xl"
+        className="relative order-last col-span-full min-w-0 sm:order-none sm:col-span-1 sm:mx-auto sm:w-full sm:max-w-xl"
         onBlur={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) setSearchOpen(false);
         }}
@@ -166,10 +170,17 @@ export function Topbar() {
             searchInput.current?.focus();
             setSearchOpen(false);
           }
+          if (event.key === 'ArrowDown' && event.target === searchInput.current && searchOpen) {
+            const firstResult = event.currentTarget.querySelector<HTMLAnchorElement>('[data-search-result]');
+            if (firstResult) {
+              event.preventDefault();
+              firstResult.focus();
+            }
+          }
         }}
       >
         <div className="relative">
-        <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[hsl(var(--shell-muted))]" />
+        <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           ref={searchInput}
           aria-label="Busca global"
@@ -185,21 +196,21 @@ export function Topbar() {
           autoComplete="off"
           data-1p-ignore
           data-lpignore="true"
-          placeholder="Buscar indicadores, ações, setores..."
-          className="h-9 border-[hsl(var(--shell-border))] bg-[hsl(var(--shell-bg-soft))] pl-9 sm:pr-14 text-sm text-[hsl(var(--shell-foreground))] placeholder:text-[hsl(var(--shell-muted))] focus-visible:ring-1 focus-visible:ring-blue-500 focus-visible:ring-offset-0"
+          placeholder="Buscar no Gestão 360"
+          className="h-10 rounded-xl border-border bg-muted/60 pl-9 text-base placeholder:text-muted-foreground focus-visible:bg-card focus-visible:ring-[hsl(var(--workspace-accent))] focus-visible:ring-offset-0 sm:text-sm md:pr-14"
         />
-        <kbd aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 hidden h-5 select-none items-center gap-1 rounded bg-[#1e293b] px-1.5 font-mono text-[10px] font-medium text-[hsl(var(--shell-muted))] opacity-100 sm:flex">
+        <kbd aria-hidden="true" className="pointer-events-none absolute right-2.5 top-1/2 hidden h-5 -translate-y-1/2 select-none items-center rounded-md border bg-card px-1.5 font-mono text-[10px] text-muted-foreground md:flex">
           {shortcutKey} K
         </kbd>
         </div>
         {searchOpen && search.trim().length >= 2 && (
-          <div className="absolute inset-x-2 top-full z-50 overflow-hidden border border-[hsl(var(--shell-border)/0.8)] bg-[hsl(var(--shell-bg-soft))] shadow-lg rounded-lg text-[hsl(var(--shell-foreground))] sm:inset-x-0 sm:top-11">
-            <div className="border-b border-[hsl(var(--shell-border)/0.5)] px-3 py-2 text-[10px] font-medium uppercase tracking-[0.12em] text-[hsl(var(--shell-muted))] bg-[hsl(var(--shell-bg))]">
-              Busca global
+          <div className="absolute inset-x-0 top-full z-50 mt-1.5 overflow-hidden rounded-xl border bg-popover text-popover-foreground shadow-[0_16px_38px_#10182826]">
+            <div className="border-b px-3 py-2 text-xs font-medium text-muted-foreground">
+              Resultados da busca
             </div>
             <div className="max-h-[420px] overflow-y-auto p-1">
               {globalSearch.isLoading && (
-                <div role="status" className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Buscando...</div>
+                <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">Buscando...</div>
               )}
               {globalSearch.isError && (
                 <div role="alert" className="px-3 py-4 text-center text-sm">
@@ -213,23 +224,24 @@ export function Topbar() {
                 </div>
               )}
               {globalSearch.isSuccess && globalSearch.data.length === 0 && (
-                <div role="status" className="px-3 py-6 text-center text-sm text-[hsl(var(--shell-muted))]">Nada encontrado.</div>
+                <div role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">Nada encontrado.</div>
               )}
               {globalSearch.data?.map((item) => (
                 <Link
                   key={`${item.type}-${item.id}`}
                   href={item.href}
+                  data-search-result
                   onClick={() => {
                     setSearchOpen(false);
                     setSearch('');
                   }}
-                  className="flex items-start justify-between gap-3 px-3 py-2 text-sm transition-colors hover:bg-white/[0.05] rounded-md"
+                  className="flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-sm outline-none transition-colors hover:bg-muted focus-visible:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate font-medium text-[hsl(var(--shell-foreground))]">{item.label}</span>
-                    <span className="block truncate text-xs text-[hsl(var(--shell-muted))]">{item.description}</span>
+                    <span className="block truncate font-medium">{item.label}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{item.description}</span>
                   </span>
-                  <span className="shrink-0 border border-[hsl(var(--shell-border)/0.5)] bg-[hsl(var(--shell-bg-soft))] px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-[hsl(var(--shell-muted))] rounded">
+                  <span className="shrink-0 rounded-md bg-muted px-1.5 py-1 text-[10px] font-medium text-muted-foreground">
                     {typeLabel(item.type)}
                   </span>
                 </Link>
@@ -239,8 +251,8 @@ export function Topbar() {
         )}
       </div>
 
-      <div className="flex items-center gap-0.5 text-[hsl(var(--shell-muted))] [&_button]:text-[hsl(var(--shell-muted))] [&_button:hover]:text-[hsl(var(--shell-foreground))] [&_button:hover]:bg-white/[0.05]">
-        <Button variant="ghost" size="icon" className="h-9 w-9 text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]" aria-label="Ajuda" asChild>
+      <div className="flex items-center gap-0.5 sm:gap-1">
+        <Button variant="ghost" size="icon" className="hidden rounded-lg text-muted-foreground lg:inline-flex" aria-label="Ajuda" asChild>
           <Link href="/ajuda" title="Ajuda">
             <LifeBuoy className="h-4 w-4" />
           </Link>
@@ -249,47 +261,52 @@ export function Topbar() {
         <Button
           variant="ghost"
           size="icon"
-          className="h-9 w-9 text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]"
-          onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+          className="hidden rounded-lg text-muted-foreground lg:inline-flex"
+          onClick={changeTheme}
           aria-label="Alternar tema"
         >
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+          {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
         </Button>
         {user && (
-          <div ref={profileRef} className="relative ml-1 flex items-center gap-2 border-l border-[hsl(var(--shell-border)/0.5)] pl-3 text-[hsl(var(--shell-foreground))]">
-            <div className="hidden text-right leading-tight sm:block">
-              <div className="text-xs font-medium text-[hsl(var(--shell-foreground))]">{user.name}</div>
-              <div className="text-[10px] text-[hsl(var(--shell-muted))]">{profileRole}</div>
-            </div>
+          <div ref={profileRef} className="relative ml-0.5 flex items-center gap-0.5 border-l pl-1.5 sm:ml-1 sm:gap-1 sm:pl-2">
             <button
               type="button"
               onClick={() => setProfileOpen((open) => !open)}
-              className="rounded-full outline-none ring-offset-background transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+              className="flex min-h-9 items-center gap-2 rounded-lg px-1 outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring sm:px-1.5"
               aria-label="Abrir perfil"
+              aria-expanded={profileOpen}
               title="Perfil"
             >
               <UserAvatar name={user.name} avatarUrl={user.avatarUrl} size="sm" />
+              <span className="hidden max-w-[8.5rem] truncate text-xs font-medium xl:block">{user.name}</span>
+              <ChevronDown aria-hidden="true" className="hidden size-3 text-muted-foreground xl:block" />
             </button>
-            <Button variant="ghost" size="icon" className="h-9 w-9 text-[hsl(var(--shell-muted))] hover:text-[hsl(var(--shell-foreground))] hover:bg-white/[0.05]" onClick={logout} aria-label="Sair">
+            <Button variant="ghost" size="icon" className="rounded-lg text-muted-foreground" onClick={logout} aria-label="Sair" title="Sair">
               <LogOut className="h-4 w-4" />
             </Button>
             {user.isDemo && <DemoContactButton />}
             {profileOpen && (
-              <div className="absolute right-0 top-11 z-50 w-[330px] border border-border bg-card p-4 text-foreground shadow-xl">
+              <div className="absolute right-0 top-11 z-50 max-h-[min(38rem,calc(100dvh-6rem))] w-[min(21rem,calc(100vw-1.5rem))] overflow-y-auto rounded-xl border bg-popover p-3.5 text-popover-foreground shadow-[0_16px_38px_#10182826]">
                 <div className="flex items-start gap-3 border-b border-border/60 pb-3">
                   <UserAvatar name={user.name} avatarUrl={user.avatarUrl} size="lg" />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold">{user.name}</div>
                     <div className="truncate text-xs text-muted-foreground">{user.email}</div>
-                    <div className="mt-1 text-xs text-muted-foreground">{profileRole}</div>
+                    {profileRole && <div className="mt-1 text-xs text-muted-foreground">{profileRole}</div>}
                     {user.activeCompany?.name && <div className="mt-1 truncate text-xs text-muted-foreground">{user.activeCompany.name}</div>}
                   </div>
                 </div>
 
-                <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
-                  <InfoPill label="Cargo" value={user.jobTitle ?? '-'} />
-                  <InfoPill label="Perfil" value={user.accessProfile?.name ?? user.role} />
+                <div className="mt-2 grid gap-0.5 lg:hidden">
+                  <Button variant="ghost" size="sm" className="justify-start gap-2" onClick={changeTheme}>
+                    {resolvedTheme === 'dark' ? <Sun className="size-4" /> : <Moon className="size-4" />}
+                    Alternar tema
+                  </Button>
+                  <Button variant="ghost" size="sm" className="justify-start gap-2" asChild>
+                    <Link href="/ajuda" onClick={() => setProfileOpen(false)}><LifeBuoy className="size-4" /> Ajuda</Link>
+                  </Button>
                 </div>
+                <InstallAppButton className="mt-3 w-full justify-start" />
 
                 {!user.isDemo && <><div className="mt-4 space-y-2">
                   <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Foto</div>
@@ -322,10 +339,12 @@ export function Topbar() {
                     passwordMutation.mutate();
                   }}
                 >
-                  <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                    <KeyRound className="h-3.5 w-3.5" />
-                    Alterar senha
-                  </div>
+                  <details className="group space-y-2">
+                    <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md py-1 text-xs font-medium text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                      <KeyRound aria-hidden="true" className="size-4 text-muted-foreground" />
+                      Alterar senha
+                      <ChevronRight aria-hidden="true" className="ml-auto size-4 text-muted-foreground group-open:rotate-90" />
+                    </summary>
                   {/* Campo de usuário oculto: dá ao Chrome um alvo dedicado para
                       associar às senhas deste formulário, evitando que ele
                       preencha automaticamente a busca global (fora do form)
@@ -336,6 +355,7 @@ export function Topbar() {
                     value={passwordForm.currentPassword}
                     onChange={(e) => setPasswordForm((prev) => ({ ...prev, currentPassword: e.target.value }))}
                     placeholder="Senha atual"
+                    aria-label="Senha atual"
                     autoComplete="current-password"
                     className="h-8 text-xs"
                   />
@@ -344,6 +364,7 @@ export function Topbar() {
                     value={passwordForm.newPassword}
                     onChange={(e) => setPasswordForm((prev) => ({ ...prev, newPassword: e.target.value }))}
                     placeholder="Nova senha"
+                    aria-label="Nova senha"
                     autoComplete="new-password"
                     className="h-8 text-xs"
                   />
@@ -352,6 +373,7 @@ export function Topbar() {
                     value={passwordForm.confirmPassword}
                     onChange={(e) => setPasswordForm((prev) => ({ ...prev, confirmPassword: e.target.value }))}
                     placeholder="Digite a senha novamente"
+                    aria-label="Confirmar nova senha"
                     autoComplete="new-password"
                     className="h-8 text-xs"
                   />
@@ -363,6 +385,7 @@ export function Topbar() {
                   >
                     {passwordMutation.isPending ? 'Aplicando...' : 'Aplicar'}
                   </Button>
+                  </details>
                 </form>
 </>}              </div>
             )}
@@ -370,15 +393,6 @@ export function Topbar() {
         )}
       </div>
     </header>
-  );
-}
-
-function InfoPill({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="min-w-0 rounded-md border bg-muted/30 px-2 py-1.5">
-      <div className="text-[10px] font-medium uppercase text-muted-foreground">{label}</div>
-      <div className="truncate text-xs font-medium">{value}</div>
-    </div>
   );
 }
 
@@ -421,15 +435,15 @@ function CompanySwitcher() {
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
         <Button
-          variant="outline"
+          variant="ghost"
           size="sm"
-          className="hidden h-9 max-w-[220px] items-center gap-2 border-border/60 md:flex"
+          className="h-10 min-w-0 max-w-full justify-start gap-2 rounded-lg px-1.5 sm:max-w-[11rem] xl:max-w-[15rem]"
           title="Trocar de empresa (superadministrador)"
         >
           <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
           <span className="truncate text-xs font-medium">{activeName}</span>
           {user.impersonating && (
-            <span className="shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-600">
+            <span className="hidden shrink-0 rounded bg-amber-500/15 px-1 py-0.5 text-[9px] font-semibold uppercase text-amber-600 xl:inline">
               Admin
             </span>
           )}

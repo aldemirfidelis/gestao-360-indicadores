@@ -1,195 +1,143 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { Download, Share, WifiOff } from 'lucide-react';
 import { toast } from 'sonner';
-import { Bell, Download, Share, SquarePlus, X } from 'lucide-react';
-import { BrandLogo } from '@/components/brand/brand-logo';
-import { enablePushNotifications, notificationPermission, pushSupported } from '@/lib/push';
-import { startOfflineSync } from '@/lib/offline-queue';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { cn } from '@/lib/utils';
 
-const DISMISS_KEY = 'g360.pwaPromptDismissedAt';
-
-interface BeforeInstallPromptEvent extends Event {
+interface InstallEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-// Fallback em memoria: se o localStorage estiver bloqueado, o X ainda vale ate
-// a aba ser recarregada.
-let dismissedInMemory = false;
-
-function isDismissed(): boolean {
-  if (dismissedInMemory) return true;
-  try {
-    return Boolean(window.localStorage.getItem(DISMISS_KEY));
-  } catch {
-    return false;
-  }
+function appManifest(path: string) {
+  if (path === '/platform-admin' || path.startsWith('/platform-admin/')) return '/icons/manifest-admin.webmanifest';
+  if (path === '/totem') return '/icons/manifest-totem.json';
+  return '/icons/manifest.json';
 }
 
-function isStandalone(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as unknown as { standalone?: boolean }).standalone === true
-  );
+function currentManifest() {
+  const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  return link && new URL(link.href).pathname;
 }
 
-export function PwaManager() {
-  const [deferred, setDeferred] = useState<BeforeInstallPromptEvent | null>(null);
-  const [show, setShow] = useState(false);
-  const [isIOS, setIsIOS] = useState(false);
-  const [loggedIn, setLoggedIn] = useState(false);
-  const [notifGranted, setNotifGranted] = useState(false);
-  const [busy, setBusy] = useState(false);
+function installedDisplayMode() {
+  return window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)').matches ||
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
 
-  // Registra o service worker (habilita instalacao e push) + liga a sincronizacao
-  // da fila offline (rondas/ocorrencias capturadas sem internet sobem ao reconectar).
-  useEffect(() => {
-    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => undefined);
-    }
-    startOfflineSync();
-  }, []);
+const InstallContext = createContext<{ event: InstallEvent | null; installed: boolean; clearPrompt: () => void }>({
+  event: null, installed: true, clearPrompt: () => undefined,
+});
+
+export function PwaProvider({ children }: { children: ReactNode }) {
+  const path = usePathname() ?? '/';
+  const [pending, setPending] = useState<{ manifest: string; event: InstallEvent } | null>(null);
+  const [installed, setInstalled] = useState(true);
 
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    setLoggedIn(Boolean(window.localStorage.getItem('g360.accessToken')));
-    setNotifGranted(notificationPermission() === 'granted');
-
-    if (isStandalone()) return; // ja instalado
-
-    const ua = window.navigator.userAgent.toLowerCase();
-    const ios = /iphone|ipad|ipod/.test(ua);
-    setIsIOS(ios);
-
-    // O navegador pode disparar beforeinstallprompt de novo durante o uso (ex.:
-    // ao navegar entre telas). Por isso a dispensa do X e conferida a CADA
-    // disparo, e nao so na montagem. O preventDefault fica sempre, para o
-    // Chrome nao trocar o nosso convite pela mini-barra nativa de instalacao.
-    const handler = (event: Event) => {
+    if ('serviceWorker' in navigator) void navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
+    const mode = window.matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)');
+    const refresh = () => setInstalled(installedDisplayMode());
+    const onPrompt = (event: Event) => {
+      const manifest = currentManifest();
+      if (!manifest) return;
       event.preventDefault();
-      if (isDismissed()) return;
-      setDeferred(event as BeforeInstallPromptEvent);
-      setShow(true);
+      setPending({ manifest, event: event as InstallEvent });
     };
-    const onInstalled = () => setShow(false);
-    window.addEventListener('beforeinstallprompt', handler);
+    const onInstalled = () => setPending(null);
+    refresh();
+    mode.addEventListener('change', refresh);
+    window.addEventListener('beforeinstallprompt', onPrompt);
     window.addEventListener('appinstalled', onInstalled);
-
-    // iOS/iPadOS Safari nao dispara beforeinstallprompt: mostramos instrucoes.
-    if (ios && !isDismissed()) {
-      const isSafari = /safari/.test(ua) && !/crios|fxios|edgios|chrome/.test(ua);
-      if (isSafari) setShow(true);
-    }
-
     return () => {
-      window.removeEventListener('beforeinstallprompt', handler);
+      mode.removeEventListener('change', refresh);
+      window.removeEventListener('beforeinstallprompt', onPrompt);
       window.removeEventListener('appinstalled', onInstalled);
     };
   }, []);
 
-  const dismiss = () => {
-    setShow(false);
-    dismissedInMemory = true;
-    try {
-      window.localStorage.setItem(DISMISS_KEY, String(Date.now()));
-    } catch {
-      /* storage pode estar bloqueado */
-    }
-  };
+  return (
+    <InstallContext.Provider value={{
+      event: pending?.manifest === appManifest(path) ? pending.event : null,
+      installed,
+      clearPrompt: () => setPending(null),
+    }}>
+      {children}
+    </InstallContext.Provider>
+  );
+}
 
-  const install = async () => {
-    if (!deferred) return;
-    await deferred.prompt();
-    const choice = await deferred.userChoice;
-    setDeferred(null);
-    if (choice.outcome === 'accepted') {
-      toast.success('Aplicativo instalado! Abra pela tela inicial.');
-      setShow(false);
-    } else {
-      // Cancelou a janela do navegador: vale como fechar no X. Sem isso o
-      // convite ficava na tela com o botao desabilitado (o evento ja foi usado).
-      dismiss();
-    }
-  };
+export function InstallAppButton({ className, admin = false }: { className?: string; admin?: boolean }) {
+  const { event, installed, clearPrompt } = useContext(InstallContext);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  if (installed) return null;
+  const appName = admin ? 'G360 Admin' : 'Gestão 360';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
-  const enableNotifications = async () => {
+  async function install() {
+    if (!event) {
+      setOpen(true);
+      return;
+    }
     setBusy(true);
+    clearPrompt();
     try {
-      const res = await enablePushNotifications();
-      if (res.ok) {
-        setNotifGranted(true);
-        toast.success('Notificações ativadas neste dispositivo.');
-      } else if (res.reason === 'denied') {
-        toast.error('Permissão de notificações negada. Habilite nas configurações do navegador.');
-      } else if (res.reason === 'unsupported') {
-        toast.error('Este navegador não suporta notificações. No iPhone, instale o app primeiro.');
-      } else if (res.reason === 'not-configured') {
-        toast.error('Notificações ainda não configuradas no servidor.');
-      } else {
-        toast.error('Não foi possível ativar as notificações.');
-      }
+      await event.prompt();
+      if ((await event.userChoice).outcome === 'accepted') toast.success(`${appName} instalado.`);
+    } catch {
+      setOpen(true);
     } finally {
       setBusy(false);
     }
-  };
-
-  if (!show) return null;
+  }
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-[70] p-3 pb-[calc(0.75rem+3.75rem+env(safe-area-inset-bottom))] sm:inset-x-auto sm:right-4 sm:bottom-4 sm:p-0 sm:pb-0">
-      <div className="mx-auto w-full max-w-md overflow-hidden rounded-2xl border border-slate-700/70 bg-slate-900/95 text-white shadow-2xl backdrop-blur-xl sm:w-[22rem]">
-        <div className="flex items-start gap-3 p-4">
-          <div className="shrink-0 rounded-xl bg-slate-800/80 p-1.5">
-            <BrandLogo variant="icon" size="sm" theme="dark" />
-          </div>
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-bold leading-tight">Instale o Gestão 360</p>
-            <p className="mt-0.5 text-xs text-slate-400">Acesso rápido pela tela inicial, em tela cheia e com notificações.</p>
-          </div>
-          <button onClick={dismiss} aria-label="Fechar" className="shrink-0 rounded-lg p-1 text-slate-400 hover:bg-slate-800 hover:text-white">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div className="space-y-2 px-4 pb-4">
-          {isIOS ? (
-            <div className="rounded-xl border border-slate-700/70 bg-slate-950/50 p-3 text-xs text-slate-300">
-              <p className="font-semibold text-slate-200">Para instalar no iPhone/iPad:</p>
-              <ol className="mt-1.5 space-y-1">
-                <li className="flex items-center gap-1.5">
-                  1. Toque em <Share className="inline h-3.5 w-3.5 text-cyan-400" /> <span className="text-slate-400">(Compartilhar)</span>
-                </li>
-                <li className="flex items-center gap-1.5">
-                  2. Escolha <SquarePlus className="inline h-3.5 w-3.5 text-cyan-400" /> <span className="font-medium">Adicionar à Tela de Início</span>
-                </li>
-                <li>3. Abra o app pela tela inicial e ative as notificações.</li>
-              </ol>
-            </div>
+    <>
+      <Button ref={trigger} variant="outline" size="sm" type="button" className={cn('min-h-10 gap-2', className)} disabled={busy} onClick={() => void install()}>
+        <Download aria-hidden="true" className="size-4" /> Instalar aplicativo
+      </Button>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-sm" data-pwa-install-guide="" onCloseAutoFocus={(event) => { event.preventDefault(); trigger.current?.focus(); }}>
+          <DialogHeader>
+            <DialogTitle>Instalar {appName}</DialogTitle>
+            <DialogDescription>Acesse pela tela inicial do dispositivo.</DialogDescription>
+          </DialogHeader>
+          {ios ? (
+            <ol className="list-decimal space-y-2 pl-5 text-sm">
+              <li>Abra esta página no Safari.</li>
+              <li>Toque em Compartilhar <Share aria-hidden="true" className="inline size-4" /> e em <strong>Adicionar à Tela de Início</strong>.</li>
+              <li>Ative <strong>Abrir como App da Web</strong>, se a opção aparecer, e toque em Adicionar.</li>
+            </ol>
           ) : (
-            <button
-              onClick={install}
-              disabled={!deferred}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg transition hover:from-cyan-400 hover:to-blue-500 disabled:opacity-50"
-            >
-              <Download className="h-4 w-4" />
-              Instalar aplicativo
-            </button>
+            <p className="text-sm">No menu do navegador, procure <strong>Instalar aplicativo</strong> ou <strong>Adicionar à tela inicial</strong>. Se você já instalou o app, abra pelo ícone do dispositivo.</p>
           )}
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
-          {loggedIn && pushSupported() && !notifGranted && (
-            <button
-              onClick={enableNotifications}
-              disabled={busy}
-              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-700 bg-slate-800/60 px-4 py-2.5 text-sm font-semibold text-slate-100 transition hover:bg-slate-800 disabled:opacity-50"
-            >
-              <Bell className="h-4 w-4 text-cyan-400" />
-              {busy ? 'Ativando...' : 'Ativar notificações'}
-            </button>
-          )}
-        </div>
-      </div>
+function subscribeConnectivity(notify: () => void) {
+  window.addEventListener('online', notify);
+  window.addEventListener('offline', notify);
+  return () => {
+    window.removeEventListener('online', notify);
+    window.removeEventListener('offline', notify);
+  };
+}
+
+export function ConnectivityNotice() {
+  const online = useSyncExternalStore(subscribeConnectivity, () => navigator.onLine, () => true);
+  if (online) return null;
+  return (
+    <div role="status" className="flex shrink-0 items-center gap-2 border-b border-amber-500/25 bg-amber-500/10 px-4 py-2 text-xs font-medium text-amber-900 dark:text-amber-200">
+      <WifiOff aria-hidden="true" className="size-4 shrink-0" /> Sem conexão. Reconecte para atualizar os dados.
     </div>
   );
 }

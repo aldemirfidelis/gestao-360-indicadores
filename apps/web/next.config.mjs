@@ -28,6 +28,8 @@ function resolveAppVersion() {
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  // Os navegadores descobrem o manifesto e os metadados do PWA no head inicial.
+  htmlLimitedBots: /.*/,
   // Build sequencial: evita vários workers disputarem a RAM com o editor.
   experimental: { cpus: 1 },
   // Uma versão rastreável é injetada no bundle. Em deploy ela vem do commit;

@@ -6,12 +6,12 @@ import { cn } from '@/lib/utils';
 type Tone = 'neutral' | 'green' | 'yellow' | 'red' | 'blue' | 'purple';
 
 const toneClass: Record<Tone, string> = {
-  neutral: 'text-muted-foreground',
-  green: 'text-status-green',
-  yellow: 'text-status-yellow',
-  red: 'text-status-red',
-  blue: 'text-status-blue',
-  purple: 'text-status-purple',
+  neutral: 'bg-muted text-muted-foreground',
+  green: 'bg-status-green/12 text-status-green',
+  yellow: 'bg-status-yellow/12 text-amber-700 dark:text-amber-300',
+  red: 'bg-status-red/12 text-status-red',
+  blue: 'bg-status-blue/12 text-status-blue',
+  purple: 'bg-status-purple/12 text-status-purple',
 };
 
 export function MetricCard({
@@ -37,13 +37,13 @@ export function MetricCard({
 }) {
   const longValue = typeof value === 'string' && value.length > 9;
   const body = (
-    <div data-metric className={cn('group relative flex h-full min-w-0 flex-col rounded-lg border border-border/60 bg-card', compact ? 'p-3' : 'p-3.5', href && 'transition-colors hover:border-primary/25 hover:bg-muted/30', className)}>
-      <div className="flex items-start gap-1.5 text-xs font-medium leading-relaxed text-muted-foreground">
-        {icon && <span aria-hidden="true" className={cn('mt-0.5 shrink-0 [&_svg]:h-3.5 [&_svg]:w-3.5', toneClass[tone])}>{icon}</span>}
+    <div data-metric className={cn('group relative flex h-full min-w-0 flex-col rounded-xl border border-border/85 bg-card shadow-sm', compact ? 'p-3' : 'p-4', href && 'transition-colors hover:border-primary/25 hover:bg-muted/30', className)}>
+      <div className="flex items-center gap-2 text-xs font-medium leading-snug text-muted-foreground">
+        {icon && <span aria-hidden="true" className={cn('grid size-7 shrink-0 place-items-center rounded-lg [&_svg]:size-4', toneClass[tone])}>{icon}</span>}
         <p className="min-w-0 flex-1">{title}</p>
         {href && <ArrowUpRight aria-hidden="true" className="mt-1 h-3.5 w-3.5 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" />}
       </div>
-      <div className={cn('mt-1 min-w-0 max-w-full break-words font-semibold leading-tight tracking-tight tabular-nums', longValue ? 'text-base sm:text-lg' : 'text-2xl')}>{value}</div>
+      <div className={cn('mt-1.5 min-w-0 max-w-full break-words font-semibold leading-tight tracking-tight tabular-nums', longValue ? 'text-base sm:text-lg' : 'text-[1.65rem]')}>{value}</div>
       {(description || trend) && (
         <div className="mt-auto flex flex-wrap items-center justify-between gap-x-2 gap-y-1 pt-1 text-[11px] leading-relaxed text-muted-foreground">
           <span>{description}</span>

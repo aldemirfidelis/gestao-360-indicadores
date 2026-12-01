@@ -132,6 +132,7 @@ export default function ActionsPage() {
   const canUpdate = hasPermission(['actions:update']);
   const [view, setView] = useState<ViewMode>('kanban');
   const [open, setOpen] = useState(false);
+  const [advancedFiltersOpen, setAdvancedFiltersOpen] = useState(false);
   const [form, setForm] = useState({ ...emptyForm });
   const [filters, setFilters] = useState({
     search: searchParams.get('search') ?? '',
@@ -169,6 +170,8 @@ export default function ActionsPage() {
   const critical = actions.filter((a) => a.criticality === 'CRITICAL' || a.priority === 'CRITICAL').length;
   const pendingEffectiveness = actions.filter((a) => ['PENDING', 'IN_REVIEW', 'REOPENED'].includes(a.effectivenessStatus)).length;
   const canSubmitForm = Boolean(form.title.trim() && form.responsibleUserId && form.dueDate && form.expectedResult.trim());
+  const advancedFilterCount = [filters.indicatorId, filters.okrObjectiveId, filters.ownerNodeId, filters.effectivenessStatus].filter(Boolean).length;
+  const hasFilters = Object.values(filters).some(Boolean);
 
   const create = useMutation({
     mutationFn: () => api('/actions', { method: 'POST', json: toPayload(form) }),
@@ -194,35 +197,10 @@ export default function ActionsPage() {
   return (
     <div>
       <PageHeader
-        eyebrow="Gestão"
-        tone="launch"
         title="Planos de ação"
-        description="Gestão completa da origem, análise de causa, execução, evidências e eficácia dos planos."
-        breadcrumbs={[{ label: 'Início', href: '/' }, { label: 'Planos de ação' }]}
+        description="Acompanhe prazos, responsáveis e a execução de cada plano."
         actions={
-          <>
-            <div className="inline-flex rounded-lg border bg-card p-1">
-              {[
-                ['kanban', Columns3, 'Kanban'],
-                ['list', List, 'Lista'],
-                ['timeline', CalendarDays, 'Cronograma'],
-              ].map(([key, Icon, label]) => {
-                const I = Icon as typeof Columns3;
-                return (
-                  <Button key={String(key)} variant={view === key ? 'default' : 'ghost'} size="sm" onClick={() => setView(key as ViewMode)}>
-                    <I className="mr-2 h-4 w-4" />
-                    {String(label)}
-                  </Button>
-                );
-              })}
-            </div>
-            {canCreate && (
-              <Button onClick={() => setOpen(true)}>
-                <Plus className="mr-2 h-4 w-4" />
-                Novo plano
-              </Button>
-            )}
-          </>
+          canCreate && <Button onClick={() => setOpen(true)}><Plus className="mr-2 size-4" />Novo plano</Button>
         }
         summary={
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -234,34 +212,68 @@ export default function ActionsPage() {
         }
       />
 
-      <SectionCard title="Filtros avançados" description="Busque por origem, status, indicador, área ou eficácia." className="mb-6">
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-6">
-          <div className="relative md:col-span-2">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input className="pl-9" placeholder="Buscar plano, problema ou causa..." value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
+      <section aria-label="Controles dos planos" className="panel mb-5 p-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative min-w-0 flex-[2_1_15rem]">
+            <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Input type="search" aria-label="Buscar planos" className="pl-9" placeholder="Nome, problema ou causa" value={filters.search} onChange={(e) => setFilters({ ...filters, search: e.target.value })} />
           </div>
-          <NativeSelect value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
-            <option value="">Todos os status</option>
-            {Object.entries(STATUS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </NativeSelect>
-          <NativeSelect value={filters.indicatorId} onChange={(e) => setFilters({ ...filters, indicatorId: e.target.value })}>
-            <option value="">Todos os indicadores</option>
-            {(options.data?.indicators ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </NativeSelect>
-          <NativeSelect value={filters.okrObjectiveId} onChange={(e) => setFilters({ ...filters, okrObjectiveId: e.target.value })}>
-            <option value="">Todos os OKRs</option>
-            {(options.data?.okrObjectives ?? []).map((item) => <option key={item.id} value={item.id}>{item.cycle.name} - {item.name}</option>)}
-          </NativeSelect>
-          <NativeSelect value={filters.effectivenessStatus} onChange={(e) => setFilters({ ...filters, effectivenessStatus: e.target.value })}>
-            <option value="">Todas eficácias</option>
-            {(options.data?.effectivenessStatuses ?? []).map((item) => <option key={item} value={item}>{item}</option>)}
-          </NativeSelect>
+          <div className="min-w-0 flex-[1_1_9rem] md:max-w-52">
+            <NativeSelect aria-label="Situação do plano" value={filters.status} onChange={(e) => setFilters({ ...filters, status: e.target.value })}>
+              <option value="">Todas as situações</option>
+              {Object.entries(STATUS_LABEL).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </NativeSelect>
+          </div>
+          <Button type="button" variant={advancedFiltersOpen ? 'secondary' : 'outline'} className="gap-2" aria-expanded={advancedFiltersOpen} aria-controls="action-advanced-filters" onClick={() => setAdvancedFiltersOpen(!advancedFiltersOpen)}>
+            <Filter aria-hidden="true" className="size-4" /> Filtros {advancedFilterCount > 0 && `(${advancedFilterCount})`}
+          </Button>
+          {hasFilters && <Button type="button" variant="ghost" onClick={() => setFilters({ search: '', status: '', indicatorId: '', okrObjectiveId: '', ownerNodeId: '', effectivenessStatus: '' })}>Limpar</Button>}
+          <div role="group" aria-label="Visualização dos planos" className="flex items-center gap-0.5 rounded-lg bg-muted p-1 md:ml-auto">
+            {([
+              ['kanban', Columns3, 'Kanban'],
+              ['list', List, 'Lista'],
+              ['timeline', CalendarDays, 'Cronograma'],
+            ] as const).map(([key, Icon, label]) => (
+              <Button key={key} variant={view === key ? 'outline' : 'ghost'} className="h-8 gap-1.5 rounded-md px-2.5" size="sm" aria-pressed={view === key} onClick={() => setView(key)}>
+                <Icon aria-hidden="true" className="size-3.5" />{label}
+              </Button>
+            ))}
+          </div>
         </div>
-      </SectionCard>
+        <div id="action-advanced-filters" hidden={!advancedFiltersOpen}>
+          <div className="mt-3 grid gap-3 border-t pt-3 sm:grid-cols-2 xl:grid-cols-4">
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">Indicador
+              <NativeSelect value={filters.indicatorId} onChange={(e) => setFilters({ ...filters, indicatorId: e.target.value })}>
+                <option value="">Todos os indicadores</option>
+                {(options.data?.indicators ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </NativeSelect>
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">OKR
+              <NativeSelect value={filters.okrObjectiveId} onChange={(e) => setFilters({ ...filters, okrObjectiveId: e.target.value })}>
+                <option value="">Todos os OKRs</option>
+                {(options.data?.okrObjectives ?? []).map((item) => <option key={item.id} value={item.id}>{item.cycle.name} — {item.name}</option>)}
+              </NativeSelect>
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">Área
+              <NativeSelect value={filters.ownerNodeId} onChange={(e) => setFilters({ ...filters, ownerNodeId: e.target.value })}>
+                <option value="">Todas as áreas</option>
+                {(options.data?.orgNodes ?? []).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+              </NativeSelect>
+            </label>
+            <label className="grid min-w-0 gap-1.5 text-xs font-medium">Eficácia
+              <NativeSelect value={filters.effectivenessStatus} onChange={(e) => setFilters({ ...filters, effectivenessStatus: e.target.value })}>
+                <option value="">Todas as situações de eficácia</option>
+                {(options.data?.effectivenessStatuses ?? []).map((item) => <option key={item} value={item}>{EFFECTIVENESS_STATUS_LABEL[item] ?? item}</option>)}
+              </NativeSelect>
+            </label>
+          </div>
+        </div>
+      </section>
 
       {query.isLoading && <LoadingState />}
-      {!query.isLoading && actions.length === 0 && (
-        <EmptyState title="Nenhum plano de ação" description="Crie planos a partir de indicadores, desvios, reuniões, mapa estratégico ou ocorrências." />
+      {query.isError && <EmptyState title="Não foi possível carregar os planos" action={<Button variant="outline" onClick={() => void query.refetch()}>Tentar novamente</Button>} />}
+      {query.isSuccess && actions.length === 0 && (
+        <EmptyState title={hasFilters ? 'Nenhum plano corresponde aos filtros' : 'Nenhum plano de ação'} description={hasFilters ? 'Ajuste a busca ou limpe os filtros.' : 'Crie um plano para acompanhar responsáveis, prazos e entregas.'} />
       )}
 
       {!query.isLoading && actions.length > 0 && view === 'kanban' && (

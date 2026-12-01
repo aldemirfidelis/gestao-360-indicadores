@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Download, Share2 } from 'lucide-react';
+import { ArrowUpRight, Download, Share2 } from 'lucide-react';
 import Link from 'next/link';
 import { exportNodeToPng } from '@/lib/export-image';
 import { SecondarySection } from '@/components/platform/secondary-section';
@@ -97,7 +97,7 @@ export default function VisualizationPage() {
   const toggleType = (value: string) =>
     setTypes((current) => (current.includes(value) ? current.filter((t) => t !== value) : [...current, value]));
   // Visão Mensal x Acumulado: define como o detalhe do indicador abre ao clicar no
-  // card (valor do mês vs. acumulado YTD). Mutuamente exclusivo (radio via checkbox).
+  // card (valor do mês ou acumulado do ano).
   const [view, setView] = useState<'monthly' | 'cumulative'>('monthly');
 
   // Combobox mostra apenas as áreas-pai (que têm sub-áreas) — ex.: GOIASA, ADMINISTRAÇÃO, INDÚSTRIA, SSMA...
@@ -166,10 +166,8 @@ export default function VisualizationPage() {
   return (
     <div className="space-y-5">
       <PageHeader
-        eyebrow="Visualização"
-        tone="view"
         title="Painel Executivo"
-        description="Acompanhe os resultados, as metas e as prioridades da área em uma visão integrada."
+        description="Compare resultados com as metas e acompanhe as prioridades da área."
         actions={
         <div className="flex flex-wrap items-center gap-2">
         <Vision360Button type="ORG_NODE" id={selectedNodeId} label="Visão 360° da área" size="default" />
@@ -180,17 +178,16 @@ export default function VisualizationPage() {
         </div>
         }
       >
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-end gap-4">
-          <div className="min-w-[220px] flex-1 basis-64">
-            <Label htmlFor="area-select" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Área da árvore organizacional
+        <div className="panel grid min-w-0 gap-3 p-3.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1.15fr)_minmax(0,1.3fr)]">
+          <div className="min-w-0">
+            <Label htmlFor="area-select" className="mb-1.5 block text-xs font-medium">
+              Área
             </Label>
             <NativeSelect
               id="area-select"
               value={selectedNodeId}
               onChange={(event) => setSelectedNodeId(event.target.value)}
-              className="h-10 w-full rounded-md border-border bg-background text-sm text-foreground shadow-sm"
+              className="h-10 w-full"
             >
               {orderedNodes.length === 0 && <option value="">Nenhuma área cadastrada</option>}
               {orderedNodes.map((node) => (
@@ -200,15 +197,15 @@ export default function VisualizationPage() {
               ))}
             </NativeSelect>
           </div>
-          <div className="w-[132px] shrink-0">
-            <Label htmlFor="month-select" className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+          <div className="min-w-0">
+            <Label htmlFor="month-select" className="mb-1.5 block text-xs font-medium">
               Mês
             </Label>
             <NativeSelect
               id="month-select"
               value={selectedMonth}
               onChange={(event) => setSelectedMonth(event.target.value)}
-              className="h-10 w-full rounded-md border-border bg-background text-sm text-foreground shadow-sm"
+              className="h-10 w-full"
             >
               <option value="">Mais recente</option>
               {monthOptions.map((month) => (
@@ -217,47 +214,35 @@ export default function VisualizationPage() {
             </NativeSelect>
           </div>
 
-          <div className="shrink-0">
-            <Label className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Tipo de Indicador
-            </Label>
-            <div className="flex h-10 flex-wrap items-center gap-4">
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" checked={types.includes('OPERATIONAL')} onChange={() => toggleType('OPERATIONAL')} />
-                Operacional
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" checked={types.includes('STRATEGIC')} onChange={() => toggleType('STRATEGIC')} />
-                Estratégico
-              </label>
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-xs font-medium">Tipo de indicador</legend>
+            <div className="flex min-h-10 flex-wrap items-center gap-x-3 gap-y-1">
+              {([['OPERATIONAL', 'Operacional'], ['STRATEGIC', 'Estratégico']] as const).map(([key, label]) => (
+                <label key={key} className="flex cursor-pointer items-center gap-1.5 text-[13px]">
+                  <input type="checkbox" className="size-4 accent-indigo-700" checked={types.includes(key)} onChange={() => toggleType(key)} />{label}
+                </label>
+              ))}
             </div>
-          </div>
+          </fieldset>
 
-          <div className="shrink-0">
-            <Label className="mb-1.5 block text-xs font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-              Visão
-            </Label>
-            <div className="flex h-10 flex-wrap items-center gap-4">
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" checked={view === 'monthly'} onChange={() => setView('monthly')} />
-                Mensal
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm">
-                <input type="checkbox" checked={view === 'cumulative'} onChange={() => setView('cumulative')} />
-                Acumulado
-              </label>
+          <fieldset className="min-w-0">
+            <legend className="mb-1.5 text-xs font-medium">Período do resultado</legend>
+            <div className="flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-muted p-1">
+              {([['monthly', 'Mensal'], ['cumulative', 'Acumulado']] as const).map(([key, label]) => (
+                <label key={key} className="cursor-pointer">
+                  <input type="radio" name="executive-view" className="peer sr-only" checked={view === key} onChange={() => setView(key)} />
+                  <span className="block rounded-md px-2.5 py-1.5 text-xs font-medium text-muted-foreground peer-checked:bg-card peer-checked:text-foreground peer-checked:shadow-sm peer-focus-visible:ring-2 peer-focus-visible:ring-ring">{label}</span>
+                </label>
+              ))}
             </div>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              {view === 'cumulative' ? 'Cards mostram a média acumulada do ano (YTD).' : 'Cards mostram o valor do mês selecionado.'}
+            <p className="mt-1.5 text-[11px] text-muted-foreground">
+              {view === 'cumulative' ? 'Média acumulada do ano' : 'Valor do mês selecionado'}
             </p>
-          </div>
-          </div>
+          </fieldset>
         </div>
       </PageHeader>
 
-      <ProcessDashboard defaultCollapsed />
-
-      <section ref={exportRef} className="grid gap-5 bg-background p-1">
+      <section ref={exportRef} aria-label="Resultados da área" className="grid gap-5">
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {indicators.isLoading ? (
             Array.from({ length: PLACEHOLDER_CARDS }).map((_, index) => <ExecutiveIndicatorSkeleton key={`loading-${index}`} />)
@@ -280,6 +265,7 @@ export default function VisualizationPage() {
           </div>
         </SecondarySection>
       </section>
+      <ProcessDashboard defaultCollapsed />
 
       <Dialog open={conclusionOpen} onOpenChange={setConclusionOpen}>
         <DialogContent>
@@ -354,7 +340,7 @@ function ExecutiveIndicatorCard({
             </div>
           )}
         </div>
-        <span className={cn('mt-0.5 h-3 w-3 shrink-0 rounded-full ring-4 ring-background', LIGHT_DOT[light] ?? LIGHT_DOT.GRAY)} />
+        <ArrowUpRight aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-[hsl(var(--workspace-accent))]" />
       </div>
 
       <div className="mt-4 min-w-0">

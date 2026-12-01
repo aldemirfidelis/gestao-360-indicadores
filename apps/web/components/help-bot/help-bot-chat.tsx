@@ -204,7 +204,7 @@ export function HelpBotChat({ onClose, onMinimize, currentContext }: HelpBotChat
   };
 
   return (
-    <div className="relative flex flex-col w-[380px] h-[550px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-6rem)] bg-card border border-border/80 rounded-xl shadow-2xl overflow-hidden transition-all duration-300 pointer-events-auto">
+    <div className="pointer-events-auto relative flex h-[550px] max-h-[calc(100dvh-6rem-env(safe-area-inset-bottom))] w-[380px] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-2xl border border-border/80 bg-card shadow-2xl">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border/50 bg-gradient-to-r from-blue-600/90 to-cyan-600/90 text-white shrink-0">
         <div className="flex items-center gap-2.5">

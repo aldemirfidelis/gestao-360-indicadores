@@ -82,13 +82,15 @@ export function DataTable<TData>({
   const pageCount = table.getPageCount();
 
   return (
-    <div className={cn('rounded-lg border bg-card shadow-sm', className)}>
+    <div className={cn('overflow-hidden rounded-xl border bg-card shadow-sm', className)}>
       {(searchable || toolbar) && (
         <div className="flex flex-col gap-2 border-b border-border/60 p-3 sm:flex-row sm:items-center sm:justify-between">
           {searchable ? (
             <div className="relative w-full sm:max-w-xs">
-              <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+              <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input
+                type="search"
+                aria-label={searchPlaceholder === 'Buscar...' ? 'Buscar na tabela' : searchPlaceholder}
                 value={globalFilter}
                 onChange={(e) => setGlobalFilter(e.target.value)}
                 placeholder={searchPlaceholder}
@@ -125,21 +127,29 @@ export function DataTable<TData>({
                     return (
                       <th
                         key={header.id}
+                        scope="col"
+                        aria-sort={dir === 'asc' ? 'ascending' : dir === 'desc' ? 'descending' : undefined}
+                        tabIndex={canSort ? 0 : undefined}
                         className={cn(
-                          'whitespace-nowrap px-3 py-2.5 text-left text-[11px] font-semibold uppercase tracking-wide text-muted-foreground',
-                          canSort && 'cursor-pointer select-none hover:text-foreground',
+                          'whitespace-nowrap px-3 py-3 text-left text-xs font-semibold text-muted-foreground',
+                          canSort && 'cursor-pointer select-none outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
                         )}
                         onClick={canSort ? header.column.getToggleSortingHandler() : undefined}
+                        onKeyDown={canSort ? (event) => {
+                          if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+                          event.preventDefault();
+                          header.column.getToggleSortingHandler()?.(event);
+                        } : undefined}
                       >
                         <span className="inline-flex items-center gap-1">
                           {flexRender(header.column.columnDef.header, header.getContext())}
                           {canSort &&
                             (dir === 'asc' ? (
-                              <ArrowUp className="h-3 w-3" />
+                              <ArrowUp aria-hidden="true" className="size-3" />
                             ) : dir === 'desc' ? (
-                              <ArrowDown className="h-3 w-3" />
+                              <ArrowDown aria-hidden="true" className="size-3" />
                             ) : (
-                              <ArrowUpDown className="h-3 w-3 opacity-40" />
+                              <ArrowUpDown aria-hidden="true" className="size-3 opacity-50" />
                             ))}
                         </span>
                       </th>

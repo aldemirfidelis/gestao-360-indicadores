@@ -18,6 +18,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { useVision360 } from '@/components/ui/vision360-context';
 import { PageHeader } from '@/components/shell/page-header';
 import { MetricCard } from '@/components/platform/metric-card';
+import { SecondarySection } from '@/components/platform/secondary-section';
 import { api } from '@/lib/api';
 import { cn, formatDate } from '@/lib/utils';
 
@@ -137,8 +138,9 @@ function greeting() {
   return 'Boa noite';
 }
 
-function formatTodayDate() {
+function formatTodayDate(compact = false) {
   const d = new Date();
+  if (compact) return d.toLocaleDateString('pt-BR', { weekday: 'short', day: 'numeric', month: 'short' });
   const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long', year: 'numeric' };
   const dateStr = d.toLocaleDateString('pt-BR', options);
   const weekday = d.toLocaleDateString('pt-BR', { weekday: 'long' });
@@ -180,22 +182,22 @@ function ItemRow({ it, onClick }: { it: WorkItem; onClick: () => void }) {
     <button
       type="button"
       onClick={onClick}
-      className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/10 p-3 text-left transition-all hover:border-slate-200 hover:bg-slate-50"
+      className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
     >
-      <div className="min-w-0">
-        <div className="truncate text-xs font-bold text-slate-800">{it.title}</div>
-        {it.summary && <div className="mt-0.5 truncate text-[11px] text-slate-500">{it.summary}</div>}
+      <div className="min-w-0 flex-[1_1_9rem]">
+        <div className="break-words text-[13px] font-semibold">{it.title}</div>
+        {it.summary && <div className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{it.summary}</div>}
       </div>
       <div className="flex shrink-0 items-center gap-2">
         <span className={cn('rounded px-1.5 py-0.5 text-[10px] font-bold', prio.cls)}>{prio.label}</span>
-        {due && <span className="whitespace-nowrap text-[10px] font-medium text-slate-500">{due}</span>}
+        {due && <span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">{due}</span>}
       </div>
     </button>
   );
 }
 
 function PanelEmpty({ children }: { children: string }) {
-  return <div className="py-6 text-center text-xs text-slate-400">{children}</div>;
+  return <div className="rounded-xl bg-muted/45 px-3 py-5 text-center text-xs leading-relaxed text-muted-foreground">{children}</div>;
 }
 
 export default function MeuDiaPage() {
@@ -353,17 +355,28 @@ export default function MeuDiaPage() {
     <div className="space-y-5">
       <PageHeader
         eyebrow="Meu Dia"
+        highlight={onOverview}
         title={greeting() + ', ' + (user?.name?.split(' ')[0] ?? 'bem-vindo') + '!'}
-        description={tab === 'overview'
-          ? 'Acompanhe suas pendências, prioridades e compromissos.'
+        description={onOverview
+          ? ((s?.overdue ?? 0) > 0
+            ? `${formatQuantity(s?.overdue ?? 0, 'item vencido', 'itens vencidos')}. Veja o que precisa de atenção hoje.`
+            : 'Veja suas prioridades e os próximos compromissos.')
           : (s?.pending ?? 0) > 0
             ? 'Você possui ' + formatQuantity(s?.pending ?? 0, 'item', 'itens') + ' para tratar — ' + formatQuantity(s?.overdue ?? 0, 'item vencido', 'itens vencidos') + '.'
             : 'Tudo em dia! Nenhuma pendência atribuída a você.'}
-        actions={tab === 'overview' ? (
-          <div className="flex items-center gap-2 rounded-xl border bg-card/80 px-3 py-2 text-xs font-medium text-muted-foreground">
-            <CalendarDays className="h-4 w-4" />
-            <span>{formatTodayDate()}</span>
-          </div>
+        actions={onOverview ? (
+          <>
+            <div className="flex items-center gap-2 rounded-xl border border-white/20 bg-white/8 px-3 py-2 text-xs font-medium text-indigo-50">
+              <CalendarDays aria-hidden="true" className="size-4" />
+              <span className="sm:hidden">{formatTodayDate(true)}</span>
+              <span className="hidden sm:inline">{formatTodayDate()}</span>
+            </div>
+            {!user?.isDemo && (
+              <Button variant="outline" size="sm" className="gap-2 rounded-xl border-white/20 bg-white/8 text-white hover:bg-white/15 hover:text-white" onClick={() => setPrefsOpen(true)}>
+                <SlidersHorizontal aria-hidden="true" className="size-4" />Personalizar
+              </Button>
+            )}
+          </>
         ) : (
           <>
             <div className="relative min-w-0 flex-1 sm:flex-none">
@@ -376,13 +389,13 @@ export default function MeuDiaPage() {
           </>
         )}
         summary={
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
+          <div role="group" aria-label="Resumo do Meu Dia" className="grid auto-cols-[6.8rem] grid-flow-col snap-x snap-proximity gap-2.5 overflow-x-auto pb-1 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-3 sm:overflow-visible sm:pb-0 xl:grid-cols-5">
             {cards.filter((c) => !hiddenCards.includes(c.key)).map((c) => {
               const Icon = CARD_META[c.key]?.icon ?? CheckSquare;
               const tone = c.key === 'overdue' ? 'red' : c.key === 'today' ? 'yellow' : c.key === 'meetingsToday' ? 'green' : c.key === 'indicators' ? 'purple' : 'blue';
               return (
-                <button key={c.key} type="button" onClick={() => pickCard(c.key as any)} className="min-w-0 rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
-                  <MetricCard compact title={c.label} value={c.value} description={c.value > 0 ? 'Toque para abrir' : 'Tudo em dia'} tone={tone} icon={<Icon className="h-4 w-4" />} className="transition-colors hover:border-primary/25" />
+                <button key={c.key} type="button" onClick={() => pickCard(c.key as any)} className="min-w-0 snap-start rounded-xl text-left outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                  <MetricCard compact title={c.label} value={c.value} tone={tone} icon={<Icon className="size-4" />} className="transition-colors hover:border-indigo-400/60 hover:bg-muted/40 max-sm:p-2.5" />
                 </button>
               );
             })}
@@ -390,47 +403,57 @@ export default function MeuDiaPage() {
         }
       />
 
-      {/* Abas */}
-      <div className="flex flex-wrap gap-1 border-b">
-        {[...TABS, ...EXTRA_TABS].map((t) => (
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-b">
+        <NativeSelect aria-label="Seção do Meu Dia" className="h-9 min-w-0 flex-1 sm:hidden" value={tab} onChange={(event) => { setTab(event.target.value); setTypeFilter(null); }}>
+          <optgroup label="Prioridades e prazos">
+            {TABS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </optgroup>
+          <optgroup label="Acompanhamento">
+            {EXTRA_TABS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+          </optgroup>
+        </NativeSelect>
+        <div role="group" aria-label="Períodos e prioridades" className="hidden min-w-0 flex-1 items-center gap-1 overflow-x-auto px-0.5 pt-0.5 sm:flex">
+        {TABS.map((t) => (
           <button key={t.key} type="button"
             onClick={() => { setTab(t.key); setTypeFilter(null); }}
-            className={cn('px-3 py-2 text-sm font-medium transition-colors',
-              tab === t.key && !typeFilter ? 'border-b-2 border-primary text-primary' : 'text-muted-foreground hover:text-foreground')}>
+            aria-pressed={tab === t.key}
+            className={cn('shrink-0 rounded-t-lg border-b-2 px-3 py-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
+              tab === t.key ? 'border-[hsl(var(--workspace-accent))] text-[hsl(var(--workspace-accent))]' : 'border-transparent text-muted-foreground hover:bg-muted/70 hover:text-foreground')}>
             {t.label}
           </button>
         ))}
+        </div>
+        <NativeSelect aria-label="Mais visualizações do Meu Dia" className="hidden h-9 w-auto max-w-full sm:block" value={EXTRA_TABS.some((t) => t.key === tab) ? tab : ''} onChange={(event) => { if (event.target.value) { setTab(event.target.value); setTypeFilter(null); } }}>
+          <option value="" disabled>Mais visualizações</option>
+          {EXTRA_TABS.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
+        </NativeSelect>
         {typeFilter && (
-          <span className="ml-2 inline-flex items-center gap-1 self-center rounded-full bg-primary/10 px-2 py-0.5 text-xs text-primary">
-            Filtro: {TYPE_META[typeFilter]?.label ?? typeFilter}
-            <button type="button" className="ml-1 font-bold" onClick={() => setTypeFilter(null)}>×</button>
+          <span className="mb-2 inline-flex items-center gap-2 rounded-full bg-muted px-2.5 py-1 text-xs font-medium">
+            {TYPE_META[typeFilter]?.label ?? typeFilter}
+            <button type="button" className="rounded-full px-1 font-semibold focus-visible:ring-2 focus-visible:ring-ring" aria-label="Remover filtro de tipo" onClick={() => setTypeFilter(null)}>×</button>
           </span>
         )}
       </div>
 
-      {/* Toolbar: visualização + filtros salvos + personalizar.
-          O alternador de visualização e o "Salvar filtro" só valem nas abas de
-          lista — na Visão geral (painel consolidado) não há lista para
-          alternar, então antes esses botões pareciam sem função. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 bg-slate-50/50 p-2 rounded-xl border border-border/60">
-        <div className="flex items-center gap-2 flex-wrap">
-          {onOverview ? (
-            <span className="text-xs font-medium text-slate-500">
-              Suas prioridades e compromissos.
-            </span>
-          ) : (
-            <>
-              <div className="inline-flex rounded-lg border bg-white p-0.5 shadow-sm">
+      {!onOverview && (
+        <div className="panel flex flex-wrap items-center justify-between gap-2 p-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <NativeSelect aria-label="Visualização dos meus itens" className="h-9 w-auto sm:hidden" value={view} onChange={(event) => setView(event.target.value as typeof view)}>
+                <option value="list">Lista</option><option value="table">Tabela</option><option value="kanban">Kanban</option>
+                <option value="calendar">Calendário</option><option value="timeline">Linha do tempo</option>
+              </NativeSelect>
+              <div role="group" aria-label="Visualização dos meus itens" className="hidden rounded-lg bg-muted p-1 sm:inline-flex">
                 {([['list', LayoutList, 'Lista'], ['table', Table2, 'Tabela'], ['kanban', Columns3, 'Kanban'], ['calendar', CalendarDays, 'Calendário'], ['timeline', Clock3, 'Linha do tempo']] as const).map(([v, Ic, lbl]) => (
                   <button
                     key={v}
                     type="button"
                     onClick={() => setView(v)}
+                    aria-pressed={view === v}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-all',
+                      'inline-flex items-center gap-1.5 rounded-md px-2.5 py-2 text-xs font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring',
                       view === v
-                        ? 'bg-blue-600 text-white shadow-sm'
-                        : 'text-slate-500 hover:text-slate-900 hover:bg-slate-50'
+                        ? 'bg-card text-foreground shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground'
                     )}
                   >
                     <Ic className="h-3.5 w-3.5" />{lbl}
@@ -438,43 +461,30 @@ export default function MeuDiaPage() {
                 ))}
               </div>
               {(savedFilters.data ?? []).length > 0 && (
-                <NativeSelect className="h-9 w-44 text-xs font-medium rounded-lg" value="" onChange={(e) => { const f = (savedFilters.data ?? []).find((x) => x.id === e.target.value); if (f) applyFilter(f); }}>
+                <NativeSelect aria-label="Filtros salvos" className="h-9 w-44 text-xs font-medium rounded-lg" value="" onChange={(e) => { const f = (savedFilters.data ?? []).find((x) => x.id === e.target.value); if (f) applyFilter(f); }}>
                   <option value="">Filtros salvos…</option>
                   {(savedFilters.data ?? []).map((f) => <option key={f.id} value={f.id}>{f.name}</option>)}
                 </NativeSelect>
               )}
-              <Button variant="ghost" size="sm" className="h-9 text-xs font-semibold text-slate-500 hover:text-slate-900 rounded-lg" onClick={() => setSaveOpen(true)}>
-                <Bookmark className="mr-1 h-3.5 w-3.5 text-slate-400" />Salvar filtro
+              <Button variant="ghost" size="sm" className="h-9 rounded-lg text-muted-foreground" onClick={() => setSaveOpen(true)}>
+                <Bookmark className="mr-1 size-3.5" />Salvar filtro
               </Button>
-            </>
-          )}
+          </div>
+          {!user?.isDemo && <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setPrefsOpen(true)}><SlidersHorizontal className="size-4" />Personalizar</Button>}
         </div>
-        <Button variant="outline" size="sm" className="h-9 text-xs font-semibold bg-white border border-border text-slate-600 hover:text-slate-900 shadow-sm rounded-lg" disabled={user?.isDemo} onClick={() => setPrefsOpen(true)}>
-          <SlidersHorizontal className="mr-1.5 h-3.5 w-3.5 text-slate-400" />Personalizar dashboard
-        </Button>
-      </div>
-
-      {(
-        <AssistantPanel
-          data={assistant.data}
-          loading={assistant.isPending}
-          onRefresh={() => void qc.invalidateQueries({ queryKey: ['my-day', 'assistant'] })}
-          onHide={(key) => hideRecommendation.mutate(key)}
-          onFeedback={(key, helpful) => feedbackRecommendation.mutate({ key, helpful })}
-        />
       )}
 
       {/* Lista de itens ou Painel Visão Geral */}
       {tab === 'overview' ? (
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {/* Prioridades do dia — itens reais priorizados (overview.items) */}
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+          <div className="panel space-y-4 p-4 sm:p-5 xl:col-span-2">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Star className="h-4.5 w-4.5 text-amber-500 fill-amber-500" />
-                <h3 className="font-bold text-slate-800 text-sm tracking-tight">Prioridades do dia</h3>
+                <h2 className="text-[15px] font-semibold tracking-tight">Prioridades do dia</h2>
               </div>
-              <span className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer" onClick={() => setTab('priorities')}>Ver todas</span>
+              <button type="button" className="rounded px-1 text-xs font-medium text-[hsl(var(--workspace-accent))] hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setTab('priorities')}>Ver todas</button>
             </div>
 
             <div className="space-y-3">
@@ -509,13 +519,13 @@ export default function MeuDiaPage() {
           </div>)}
 
           {/* Próximas reuniões — reuniões reais atribuídas (itemType MEETING) */}
-          <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+          <div className="panel space-y-4 p-4 sm:p-5">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <CalendarDays className="h-4.5 w-4.5 text-blue-600" />
-                <h3 className="font-bold text-slate-800 text-sm tracking-tight">Próximas reuniões</h3>
+                <h2 className="text-[15px] font-semibold tracking-tight">Próximas reuniões</h2>
               </div>
-              <span className="text-xs font-semibold text-blue-600 hover:underline cursor-pointer" onClick={() => router.push('/meetings')}>Ver agenda</span>
+              <button type="button" className="rounded px-1 text-xs font-medium text-[hsl(var(--workspace-accent))] hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => router.push('/meetings')}>Ver agenda</button>
             </div>
             <div className="space-y-3">
               {panelMeetings.isPending ? (
@@ -528,16 +538,16 @@ export default function MeuDiaPage() {
                     key={it.id}
                     type="button"
                     onClick={() => { const href = it.availableActions?.find((a) => a.key === 'open')?.href; router.push(href ?? '/meetings'); }}
-                    className="w-full text-left p-3 rounded-xl border border-slate-100 bg-slate-50/10 hover:bg-slate-50 hover:border-slate-200 transition-all flex items-center justify-between gap-3"
+                    className="flex w-full flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/25 p-3 text-left outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <div className="flex items-start gap-3 min-w-0">
-                      {it.dueAt && <span className="text-xs font-bold text-slate-800 mt-0.5 shrink-0">{timeLabel(it.dueAt)}</span>}
+                      {it.dueAt && <span className="mt-0.5 shrink-0 text-xs font-semibold tabular-nums">{timeLabel(it.dueAt)}</span>}
                       <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-slate-900 truncate">{it.title}</h4>
-                        {it.summary && <p className="text-[10px] text-slate-500 mt-0.5 truncate">{it.summary}</p>}
+                        <h3 className="break-words text-[13px] font-semibold">{it.title}</h3>
+                        {it.summary && <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{it.summary}</p>}
                       </div>
                     </div>
-                    <span className="bg-slate-100 text-slate-600 text-[9px] font-bold px-2 py-0.5 rounded-full shrink-0">{shortDue(it) || 'Agendada'}</span>
+                    <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">{shortDue(it) || 'Agendada'}</span>
                   </button>
                 ))
               )}
@@ -605,7 +615,7 @@ export default function MeuDiaPage() {
           </div>}
 
           {/* Acompanhamentos — itens reais que você segue (tab following) */}
-          {(panelFollowing.data?.rows ?? []).length > 0 && <div className="lg:col-span-3 rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+          {(panelFollowing.data?.rows ?? []).length > 0 && <div className="panel space-y-4 p-5 md:col-span-2 xl:col-span-3">
             <div className="flex items-center justify-between border-b pb-3">
               <div className="flex items-center gap-2">
                 <Bookmark className="h-4.5 w-4.5 text-emerald-600" />
@@ -692,6 +702,17 @@ export default function MeuDiaPage() {
         </div>
       )}
 
+      {onOverview && assistant.data?.enabled && (
+        <SecondarySection title="Resumo assistido">
+          <AssistantPanel
+            data={assistant.data}
+            loading={assistant.isPending}
+            onRefresh={() => void qc.invalidateQueries({ queryKey: ['my-day', 'assistant'] })}
+            onHide={(key) => hideRecommendation.mutate(key)}
+            onFeedback={(key, helpful) => feedbackRecommendation.mutate({ key, helpful })}
+          />
+        </SecondarySection>
+      )}
       {prefsOpen && (
         <PersonalizeDialog
           initial={{ view, compact, hiddenCards, landingPage: prefs.data?.landingPage ?? '/meu-dia' }}

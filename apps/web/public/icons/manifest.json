@@ -3,22 +3,21 @@
   "name": "Gestão 360",
   "short_name": "Gestão 360",
   "description": "Plataforma SaaS de Gestão Empresarial, OKR, KPI e planos de ação.",
-  "start_url": "/?source=pwa",
+  "start_url": "/meu-dia?source=pwa",
   "scope": "/",
   "display": "standalone",
   "display_override": [
     "standalone",
     "minimal-ui"
   ],
-  "orientation": "portrait-primary",
   "lang": "pt-BR",
   "dir": "ltr",
   "categories": [
     "business",
     "productivity"
   ],
-  "background_color": "#081023",
-  "theme_color": "#0f2042",
+  "background_color": "#f6f8fb",
+  "theme_color": "#f6f8fb",
   "icons": [
     {
       "src": "/icons/icon-192x192.png",
@@ -47,18 +46,6 @@
   ],
   "shortcuts": [
     {
-      "name": "Registrar ponto facial",
-      "short_name": "Ponto facial",
-      "description": "Abrir o reconhecimento facial para registrar o ponto",
-      "url": "/servico-pessoal/ponto-facial?source=pwa"
-    },
-    {
-      "name": "Meu ponto",
-      "short_name": "Meu ponto",
-      "description": "Espelho e batidas do dia",
-      "url": "/servico-pessoal/ponto?source=pwa"
-    },
-    {
       "name": "Meu Dia",
       "short_name": "Meu Dia",
       "description": "Sua central de trabalho",
@@ -71,10 +58,12 @@
       "url": "/indicators?source=pwa"
     },
     {
-      "name": "Comunicação",
-      "short_name": "Comunicação",
-      "description": "Mural e comunicados",
-      "url": "/comunicacao?source=pwa"
+      "name": "Tarefas",
+      "url": "/tarefas?source=pwa"
+    },
+    {
+      "name": "Central de Impactos",
+      "url": "/central-impactos?source=pwa"
     }
   ]
 }

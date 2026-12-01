@@ -5,17 +5,19 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, CheckCircle2, Clock, ExternalLink, RefreshCw, Search, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, ChevronRight, Clock, ExternalLink, RefreshCw, Search, ShieldAlert } from 'lucide-react';
 import type { Tone360 } from '@g360/shared';
 import { api } from '@/lib/api';
 import { useAuth } from '@/components/auth/auth-provider';
 import { PageHeader } from '@/components/shell/page-header';
 import { MetricCard } from '@/components/platform/metric-card';
+import { EmptyState } from '@/components/platform/empty-state';
 import { TonePill } from '@/components/connected/tone-pill';
 import { Vision360Button } from '@/components/connected/vision360-button';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { NativeSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { cn, formatDate } from '@/lib/utils';
@@ -120,55 +122,55 @@ function CentralImpactos() {
     <div className="space-y-4">
       <PageHeader
         title="Central de Impactos"
-        description="Mudanças em indicadores, processos e outros registros que exigem revisão de quem responde pelos registros ligados."
+        description="Acompanhe mudanças que afetam registros ligados e registre a revisão."
         actions={
           <Button variant="outline" size="sm" onClick={() => query.refetch()} disabled={query.isFetching} className="gap-1.5">
             <RefreshCw className={cn('h-3.5 w-3.5', query.isFetching && 'animate-spin')} aria-hidden="true" /> Atualizar
           </Button>
         }
         summary={
-          <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-            <MetricCard title="Pendentes" value={stats.pending} description={scope === 'mine' ? 'Atribuídas a você' : 'Na empresa'} icon={<Clock className="h-4 w-4" />} tone="blue" />
-            <MetricCard title="Impacto alto" value={stats.critical} description="Crítico ou alto" icon={<ShieldAlert className="h-4 w-4" />} tone={stats.critical ? 'red' : 'green'} />
-            <MetricCard title="Prazo vencido" value={stats.overdue} description="Revisão atrasada" icon={<AlertTriangle className="h-4 w-4" />} tone={stats.overdue ? 'red' : 'green'} />
-            <MetricCard title="Resolvidas" value={stats.resolved} description="No filtro atual" icon={<CheckCircle2 className="h-4 w-4" />} tone="green" />
+          <div className={cn('grid grid-cols-2 gap-2.5', status === 'ALL' ? 'lg:grid-cols-4' : 'sm:grid-cols-3')}>
+            {status !== 'RESOLVED' && (
+              <>
+                <MetricCard compact title="Pendentes" value={stats.pending} icon={<Clock className="size-4" />} tone="blue" />
+                <MetricCard compact title="Impacto alto ou crítico" value={stats.critical} icon={<ShieldAlert className="size-4" />} tone={stats.critical ? 'red' : 'neutral'} />
+                <MetricCard compact title="Prazo vencido" value={stats.overdue} icon={<AlertTriangle className="size-4" />} tone={stats.overdue ? 'red' : 'neutral'} />
+              </>
+            )}
+            {status !== 'PENDING' && <MetricCard compact title="Resolvidas" value={stats.resolved} icon={<CheckCircle2 className="size-4" />} tone="green" />}
           </div>
         }
       />
 
-      <div className="flex flex-col gap-3 rounded-xl border border-border/70 bg-card p-3 md:flex-row md:items-center">
-        {canSeeAll && (
-          <div className="flex gap-1" role="group" aria-label="De quem">
-            {([['mine', 'Minhas'], ['all', 'Toda a empresa']] as const).map(([key, label]) => (
-              <Button key={key} size="sm" variant={scope === key ? 'default' : 'outline'} aria-pressed={scope === key} onClick={() => setScope(key)}>
-                {label}
-              </Button>
-            ))}
-          </div>
-        )}
-        <div className="flex gap-1" role="group" aria-label="Situação">
+      <div className="panel flex flex-wrap items-center gap-2.5 p-3">
+        <div className="flex items-center gap-0.5 rounded-lg bg-muted p-1" role="group" aria-label="Situação">
           {([['PENDING', 'Pendentes'], ['RESOLVED', 'Resolvidas'], ['ALL', 'Todas']] as const).map(([key, label]) => (
-            <Button key={key} size="sm" variant={status === key ? 'default' : 'outline'} aria-pressed={status === key} onClick={() => setStatus(key)}>
+            <Button key={key} size="sm" className="h-8 px-2.5" variant={status === key ? 'outline' : 'ghost'} aria-pressed={status === key} onClick={() => setStatus(key)}>
               {label}
             </Button>
           ))}
         </div>
-        <div className="relative md:ml-auto md:w-80">
+        {canSeeAll && (
+          <NativeSelect value={scope} aria-label="Responsabilidade das pendências" className="w-auto max-w-full" onChange={(event) => setScope(event.target.value === 'all' ? 'all' : 'mine')}>
+            <option value="mine">Minhas pendências</option>
+            <option value="all">Toda a empresa</option>
+          </NativeSelect>
+        )}
+        <div className="relative min-w-0 flex-[1_1_14rem] lg:ml-auto lg:max-w-80">
           <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar mudança, registro ou responsável" className="pl-8" aria-label="Buscar pendências" />
+          <Input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Mudança, registro ou responsável" className="pl-8" aria-label="Buscar pendências" />
         </div>
       </div>
 
-      {query.isLoading && <p className="py-10 text-center text-sm text-muted-foreground">Carregando pendências…</p>}
-      {query.isError && <p className="rounded-md border border-status-red/30 bg-status-red/5 p-4 text-sm text-status-red">Não foi possível carregar as pendências. Tente atualizar.</p>}
+      {query.isLoading && <p role="status" className="py-10 text-center text-sm text-muted-foreground">Carregando pendências…</p>}
+      {query.isError && <p role="alert" className="rounded-xl border border-status-red/30 bg-status-red/5 p-4 text-sm text-status-red">Não foi possível carregar as pendências. Tente atualizar.</p>}
       {!query.isLoading && !query.isError && items.length === 0 && (
-        <div className="rounded-xl border border-dashed border-border p-10 text-center">
-          <CheckCircle2 className="mx-auto h-8 w-8 text-status-green" aria-hidden="true" />
-          <p className="mt-2 font-medium">Nada pendente por aqui.</p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Quando alguém alterar ou excluir um registro ligado aos seus, a revisão necessária aparece nesta lista e no seu Meu Dia.
-          </p>
-        </div>
+        <EmptyState
+          icon={<CheckCircle2 aria-hidden="true" className="size-5 text-status-green" />}
+          title={term.trim() ? 'Nenhum resultado para a busca' : status === 'RESOLVED' ? 'Nenhuma resolução no histórico' : 'Nada pendente por aqui.'}
+          description={term.trim() ? 'Tente outro termo ou limpe a busca.' : status === 'RESOLVED' ? 'As revisões concluídas aparecem aqui.' : undefined}
+          action={term.trim() ? <Button variant="outline" onClick={() => setTerm('')}>Limpar busca</Button> : undefined}
+        />
       )}
 
       <ul className="space-y-3">
@@ -198,10 +200,19 @@ function CentralImpactos() {
                       <span className="font-medium">{item.affectedName}</span>
                     )}
                   </p>
-                  {item.relationshipPath && <p className="text-xs text-muted-foreground">Caminho: {item.relationshipPath}</p>}
-                  {item.reason && <p className="text-sm text-muted-foreground">Motivo: {item.reason}</p>}
-                  {item.recommendedAction && <p className="text-sm">Ação recomendada: {item.recommendedAction}</p>}
-                  {item.justification && <p className="text-xs text-muted-foreground">Justificativa da mudança: {item.justification}</p>}
+                  {item.recommendedAction && <p className="rounded-lg bg-muted/50 px-3 py-2 text-sm">{item.recommendedAction}</p>}
+                  {(item.relationshipPath || item.reason || item.justification) && (
+                    <details className="group">
+                      <summary className="flex w-fit cursor-pointer list-none items-center gap-1.5 rounded text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                        <ChevronRight aria-hidden="true" className="size-3.5 group-open:rotate-90" /> Detalhes da mudança
+                      </summary>
+                      <div className="mt-2 space-y-1 border-l pl-3 text-xs leading-relaxed text-muted-foreground">
+                        {item.relationshipPath && <p><strong>Caminho</strong> {item.relationshipPath}</p>}
+                        {item.reason && <p><strong>Motivo</strong> {item.reason}</p>}
+                        {item.justification && <p><strong>Justificativa</strong> {item.justification}</p>}
+                      </div>
+                    </details>
+                  )}
                   <p className="text-xs text-muted-foreground">
                     Responsável: <span className="font-medium text-foreground">{item.responsible}</span>
                     {item.dueDate ? ` · prazo ${formatDate(item.dueDate)}` : ''}

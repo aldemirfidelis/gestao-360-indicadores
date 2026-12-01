@@ -62,7 +62,7 @@ test('uma pendência de impacto pode ser resolvida e consultada no histórico', 
     changeSummary: 'Meta de atendimento revisada', affectedType: 'PROCESS', affectedTypeLabel: 'Processo',
     affectedId: process.id, affectedName: process.name, affectedHref: '/processes/ui-process',
     criticality: 'HIGH', criticalityLabel: 'Alta', responsible: user.name, createdBy: user.name,
-    createdAt: '2026-11-28T15:30:00Z', canResolve: true,
+    createdAt: '2026-11-28T15:30:00Z', canResolve: true, reason: 'Revisão da regra de cálculo',
   };
   let note: string | undefined;
   await page.route('**/api/vision360/pending-impacts?*', route => {
@@ -79,6 +79,10 @@ test('uma pendência de impacto pode ser resolvida e consultada no histórico', 
   });
   await page.goto('/central-impactos?item=review-impact');
   await expect(page.getByRole('main').getByText(process.name, { exact: true })).toBeVisible();
+  const context = page.getByText('Revisão da regra de cálculo');
+  await expect(context).toBeHidden();
+  await page.getByText('Detalhes da mudança', { exact: true }).click();
+  await expect(context).toBeVisible();
   await page.getByRole('button', { name: 'Marcar como resolvida' }).click();
   const dialog = page.getByRole('dialog', { name: 'Resolver pendência' });
   await dialog.getByRole('textbox').fill('O processo foi conferido.');
@@ -86,6 +90,126 @@ test('uma pendência de impacto pode ser resolvida e consultada no histórico', 
   await expect(page.getByRole('main').getByText('Nada pendente por aqui.')).toBeVisible();
   await page.getByRole('button', { name: 'Resolvidas', exact: true }).click();
   await expect(page.getByRole('main').getByText('O processo foi conferido.')).toBeVisible();
+});
+
+test('menu e notificações cabem na tela estreita e preservam a navegação', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await prepare(page);
+  await page.goto('/processes');
+  const menu = page.getByRole('button', { name: 'Abrir menu' });
+  await menu.click();
+  const drawer = page.getByRole('dialog', { name: 'Menu do Gestão 360' });
+  await expect(drawer.getByText('Área de trabalho', { exact: true })).toBeVisible();
+  await expect(drawer.getByRole('link', { name: 'Processos', exact: true })).toHaveAttribute('aria-current', 'page');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeFocused();
+
+  const notifications = page.getByRole('button', { name: 'Notificações' });
+  await notifications.click();
+  const title = page.getByText('Notificações', { exact: true }).filter({ visible: true });
+  await expect(title).toBeVisible();
+  const bounds = await title.boundingBox();
+  expect(bounds?.x).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press('Escape');
+  await expect(notifications).toBeFocused();
+  const help = await page.getByRole('button', { name: 'Abrir assistente de ajuda' }).boundingBox();
+  const shortcuts = await page.getByRole('navigation', { name: 'Atalhos de navegação' }).boundingBox();
+  expect(help && shortcuts && help.y + help.height).toBeLessThanOrEqual(shortcuts!.y);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('filtros secundários dos planos ficam sob demanda e mantêm o filtro do link', async ({ page }) => {
+  await prepare(page);
+  await page.route('**/api/actions/options', route => route.fulfill({ json: { indicators: [], orgNodes: [{ id: 'area-ui', name: 'Operações' }], okrObjectives: [], effectivenessStatuses: [] } }));
+  await page.route('**/api/actions?*', route => route.fulfill({ json: [] }));
+  await page.goto('/actions?ownerNodeId=area-ui');
+  const filters = page.getByRole('button', { name: 'Filtros (1)' });
+  await expect(filters).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('searchbox', { name: 'Buscar planos' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Área', exact: true })).toBeHidden();
+  await filters.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('combobox', { name: 'Área', exact: true })).toHaveValue('area-ui');
+  await expect(filters).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: 'Limpar', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Área', exact: true })).toHaveValue('');
+  await expect(page.getByText('Nenhum plano de ação', { exact: true })).toBeVisible();
+});
+
+test('Meu Dia deixa à vista as prioridades e permite consultar o resumo quando necessário', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepare(page);
+  const item = {
+    id: 'todo-1', itemType: 'TASK', title: 'Revisar indicadores de atendimento', summary: 'Meta mensal da operação',
+    priority: 'HIGH', status: 'PENDING', sourceModule: 'tasks', sourceEntityType: 'TASK', sourceEntityId: 'todo-1',
+    requiresDecision: false, overdueDays: 0,
+  };
+  await page.route('**/api/my-day', route => route.fulfill({ json: { summary: { pending: 1 }, items: [item], isManager: false } }));
+  await page.route('**/api/my-day/items?*', route => route.fulfill({ json: { rows: [], total: 0 } }));
+  await page.route('**/api/my-day/assistant', route => route.fulfill({ json: { enabled: true, disclaimer: '', summary: 'Revise a meta de abril.', recommendations: [] } }));
+  await page.goto('/meu-dia');
+  await expect(page.getByRole('heading', { name: 'Prioridades do dia' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Revisar indicadores de atendimento/ })).toBeInViewport();
+  const assistant = page.getByText('Revise a meta de abril.');
+  await expect(assistant).toBeHidden();
+  await page.getByText('Resumo assistido', { exact: true }).click();
+  await expect(assistant).toBeVisible();
+});
+
+test('o acervo mantém a busca visível e permite filtrar documentos pela área', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepare(page);
+  const area = { id: 'area-ged', name: 'Controle de qualidade', type: 'AREA' };
+  await page.route('**/api/documents/options', route => route.fulfill({ json: { permissions: { manage: false }, allOrgNodes: [area], typeConfigs: [] } }));
+  await page.route('**/api/documents/overview', route => route.fulfill({ json: { total: 0, published: 0, expired: 0, review: 0, expiringSoon: [], mine: { reads: 0, steps: 0, changeRequests: 0 } } }));
+  await page.route('**/api/documents/search?*', route => route.fulfill({ json: { items: [], total: 0, page: 1, pageSize: 25, query: '' } }));
+  await page.goto('/documents');
+  await expect(page.getByRole('searchbox', { name: 'Buscar documentos' })).toBeVisible();
+  const areaFilter = page.getByRole('combobox', { name: 'Área', exact: true });
+  await expect(areaFilter).toBeHidden();
+  await page.getByRole('button', { name: 'Filtros', exact: true }).click();
+  const filtered = page.waitForRequest(request => new URL(request.url()).searchParams.get('orgNodeId') === area.id);
+  await areaFilter.selectOption(area.id);
+  await filtered;
+  await expect(page.getByRole('button', { name: 'Filtros (1)' })).toBeVisible();
+});
+
+test('o Painel Executivo troca entre resultado mensal e acumulado com uma única seleção', async ({ page }) => {
+  await prepare(page);
+  const area = { id: 'area-painel', name: 'Produção', parentId: null, type: 'AREA' };
+  await page.route('**/api/dashboard/areas', route => route.fulfill({ json: [area] }));
+  await page.route('**/api/dashboard/area-indicators?*', route => route.fulfill({ json: [] }));
+  await page.route('**/api/dashboard/area-360?*', route => route.fulfill({ json: {
+    area, periodRef: '2026-11', strategy: { total: 0 }, okrs: { total: 0 },
+    feeding: { total: 0, fed: 0, pending: 0 }, actions: { open: 0, overdue: 0, effectivenessPending: 0 },
+    deviations: { open: 0, critical: 0, withoutPlan: 0 }, treatments: { open: 0, awaitingAnalysis: 0 },
+    projects: { active: 0, late: 0 }, documents: null, processes: null, meetings: { next7Days: 0 },
+  } }));
+  await page.goto('/visualization');
+  await expect(page.getByRole('combobox', { name: 'Área', exact: true })).toHaveValue(area.id);
+  await expect(page.getByRole('radio', { name: 'Mensal' })).toBeChecked();
+  const cumulative = page.waitForRequest(request => new URL(request.url()).searchParams.get('mode') === 'cumulative');
+  await page.getByText('Acumulado', { exact: true }).click();
+  await cumulative;
+  await expect(page.getByRole('radio', { name: 'Acumulado' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Mensal' })).not.toBeChecked();
+});
+
+test('a tela de tarefas mantém suas visualizações acessíveis no celular', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await prepare(page);
+  await page.route('**/api/tasks/board*', route => route.fulfill({ json: {
+    board: { id: 'board-ui', key: 'primary', name: 'Equipe', columns: [] }, tasks: [],
+    summary: { total: 0, mine: 0, automatic: 0, overdue: 0, executing: 0, review: 0, done: 0, progress: 0 },
+  } }));
+  await page.route('**/api/tasks/context', route => route.fulfill({ json: { users: [], areas: [], projects: [] } }));
+  await page.goto('/tarefas');
+  await expect(page.getByRole('heading', { name: 'Tarefas', exact: true })).toBeVisible();
+  const view = page.getByRole('combobox', { name: 'Visualização das tarefas' });
+  await expect(view).toHaveValue('kanban');
+  await view.selectOption('list');
+  await expect(view).toHaveValue('list');
+  await expect(page).toHaveURL(/view=list/);
 });
 
 test('o mapa estratégico renderiza o objetivo e aproxima o diagrama', async ({ page }) => {
@@ -142,7 +266,7 @@ for (const width of [1440, 390]) {
       await expect(page.getByRole('main')).toBeFocused();
       if (width > 1024) {
         const nav = page.getByRole('navigation', { name: 'Navegação principal' });
-        await nav.getByRole('button', { name: 'Recolher menu' }).click();
+        await page.getByRole('button', { name: 'Recolher menu' }).click();
         await expect(nav.getByRole('link', { name: 'Processos', exact: true })).toHaveAttribute('aria-current', 'page');
       }
       await page.keyboard.press('Control+k');

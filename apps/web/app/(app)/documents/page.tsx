@@ -22,6 +22,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Table2,
   Users,
 } from 'lucide-react';
@@ -146,6 +147,7 @@ function Library({ initialGroup }: { initialGroup: string }) {
   const [orgNodeId, setOrgNodeId] = useState('');
   const [confidentiality, setConfidentiality] = useState('');
   const [sort, setSort] = useState('recent');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [page, setPage] = useState(1);
   const term = useDebounced(query.trim());
 
@@ -169,21 +171,35 @@ function Library({ initialGroup }: { initialGroup: string }) {
   });
   const data = results.data;
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
+  const filterCount = [typeConfigId, orgNodeId, confidentiality].filter(Boolean).length;
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 lg:flex-row">
-        <div className="relative flex-1">
+      <div className="panel space-y-3 p-3.5">
+        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="relative min-w-0 flex-[2_1_15rem]">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
           <Input
+            type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Buscar por código, título ou qualquer palavra do conteúdo (ex.: higienização das mãos)"
+            placeholder="Código, título ou trecho do conteúdo"
             className="pl-9"
             aria-label="Buscar documentos"
           />
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:flex">
+        <NativeSelect value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Ordenar" className="w-auto max-w-full">
+          <option value="recent">Mais recentes</option>
+          <option value="code">Código</option>
+          <option value="title">Título</option>
+          <option value="validity">Validade</option>
+        </NativeSelect>
+        <Button variant={filtersOpen ? 'secondary' : 'outline'} aria-expanded={filtersOpen} aria-controls="document-library-filters" onClick={() => setFiltersOpen(!filtersOpen)} className="gap-2">
+          <SlidersHorizontal aria-hidden="true" className="size-4" />Filtros {filterCount > 0 && `(${filterCount})`}
+        </Button>
+        </div>
+        <div id="document-library-filters" hidden={!filtersOpen}>
+        <div className="grid gap-2.5 border-t pt-3 sm:grid-cols-3">
           <NativeSelect value={typeConfigId} onChange={(event) => setTypeConfigId(event.target.value)} aria-label="Tipo">
             <option value="">Todos os tipos</option>
             {(options?.typeConfigs ?? []).map((type) => <option key={type.id} value={type.id}>{type.sigla} · {type.name}</option>)}
@@ -196,20 +212,16 @@ function Library({ initialGroup }: { initialGroup: string }) {
             <option value="">Qualquer classificação</option>
             {(Object.keys(CONFIDENTIALITY_LABEL) as Confidentiality[]).map((level) => <option key={level} value={level}>{CONFIDENTIALITY_LABEL[level]}</option>)}
           </NativeSelect>
-          <NativeSelect value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Ordenar">
-            <option value="recent">Mais recentes</option>
-            <option value="code">Código</option>
-            <option value="title">Título</option>
-            <option value="validity">Validade</option>
-          </NativeSelect>
+        </div>
         </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
+      <div role="group" aria-label="Situação dos documentos" className="flex flex-wrap gap-1.5">
         {GROUPS.map((item) => (
           <button
             key={item.value || 'all'}
             type="button"
+            aria-pressed={group === item.value}
             onClick={() => setGroup(item.value)}
             className={cn('rounded-full border px-3 py-1 text-xs font-medium transition-colors', group === item.value ? 'border-primary bg-primary text-primary-foreground' : 'hover:border-primary/40')}
           >
@@ -466,8 +478,7 @@ function DocumentsHome() {
     <div className="space-y-5">
       <PageHeader
         title="Documentos"
-        eyebrow="Gestão de documentos"
-        description="Procedimentos, POPs, instruções e normas com revisão, aprovação assinada, PDF oficial e leitura obrigatória."
+        description="Encontre documentos e acompanhe revisões, assinaturas e leituras pendentes."
         actions={
           canCreate ? (
             <Button onClick={() => setCreateOpen(true)}>

@@ -4,17 +4,20 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LockKeyhole, ShieldCheck } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { platformAdminApi, setPlatformAdminTokens } from '@/lib/platform-admin-api';
+import { BrandLogo } from '@/components/brand/brand-logo';
+import { InstallAppButton } from '@/components/pwa/pwa-manager';
 
 export default function PlatformAdminLoginPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -39,55 +42,45 @@ export default function PlatformAdminLoginPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#101820] text-white">
-      <div className="grid min-h-screen lg:grid-cols-[0.95fr,1.05fr]">
-        <section className="flex flex-col justify-between border-r border-white/10 p-8 lg:p-12">
-          <div className="flex items-center gap-3">
-            <div className="grid h-10 w-10 place-items-center border border-white/25 bg-white/10">
-              <ShieldCheck className="h-5 w-5" />
+    <main className="mobile-workspace grid min-h-dvh bg-background text-foreground lg:grid-cols-[0.9fr_1.1fr]">
+      <aside className="workspace-hero m-4 hidden min-w-0 flex-col justify-between rounded-[2rem] p-10 lg:flex xl:p-12">
+        <BrandLogo variant="horizontal" theme="dark" />
+        <div className="max-w-md">
+          <ShieldCheck aria-hidden="true" className="mb-5 size-12 text-indigo-200" />
+          <p className="text-balance text-4xl font-semibold leading-tight tracking-tight xl:text-5xl">Administração da plataforma</p>
+        </div>
+      </aside>
+      <section className="flex min-h-dvh min-w-0 items-center justify-center px-4 pt-[max(1.5rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] sm:px-8">
+          <form onSubmit={submit} onChange={() => setError('')} className="w-full max-w-md rounded-2xl border bg-card p-4 shadow-sm sm:p-7">
+            <div className="mb-5 flex items-center gap-2.5">
+              <BrandLogo variant="icon" size="sm" />
+              <span className="text-sm font-semibold">Gestão 360</span>
             </div>
-            <div>
-              <div className="text-sm font-semibold uppercase tracking-[0.18em] text-white/60">Gestão 360</div>
-              <div className="text-lg font-semibold">Portal Administrativo Global</div>
-            </div>
-          </div>
-          <div className="max-w-xl py-16">
-            <h1 className="text-4xl font-semibold leading-tight">Central interna da plataforma</h1>
-            <p className="mt-4 max-w-lg text-sm leading-6 text-white/70">
-              Acesso separado para administração técnica, suporte, implantação, planos, módulos e auditoria da plataforma.
-            </p>
-          </div>
-          <div className="text-xs text-white/45">Ambiente separado das telas operacionais das empresas.</div>
-        </section>
-
-        <section className="flex items-center justify-center p-6">
-          <form onSubmit={submit} onChange={() => setError('')} className="w-full max-w-sm border border-border bg-card p-6 text-card-foreground shadow-sm">
-            <div className="mb-6 flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center border bg-foreground text-background">
-                <LockKeyhole className="h-4 w-4" />
-              </div>
-              <div>
-                <h2 className="text-lg font-semibold">Entrar no admin global</h2>
-                <p className="text-xs text-muted-foreground">Use sua credencial interna da plataforma.</p>
-              </div>
-            </div>
+            <h1 className="text-balance text-2xl font-semibold leading-tight tracking-tight sm:text-3xl">Portal Administrativo Global</h1>
+            <p className="mb-5 mt-2 text-sm text-muted-foreground">Use sua credencial interna para entrar.</p>
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="platform-email">E-mail interno</Label>
-                <Input id="platform-email" type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+                <Input id="platform-email" type="email" autoComplete="username" autoCapitalize="none" className="h-12 rounded-xl text-base" required value={email} onChange={(event) => setEmail(event.target.value)} />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="platform-password">Senha</Label>
-                <Input id="platform-password" type="password" autoComplete="current-password" required value={password} onChange={(event) => setPassword(event.target.value)} />
+                <div className="relative">
+                  <Input id="platform-password" type={showPassword ? 'text' : 'password'} autoComplete="current-password" className="h-12 rounded-xl pr-12 text-base" required value={password} onChange={(event) => setPassword(event.target.value)} />
+                  <Button type="button" size="icon" variant="ghost" aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'} className="absolute right-1 top-1 size-10 rounded-lg text-muted-foreground" onClick={() => setShowPassword(!showPassword)}>
+                    {showPassword ? <EyeOff aria-hidden="true" className="size-4" /> : <Eye aria-hidden="true" className="size-4" />}
+                  </Button>
+                </div>
               </div>
               {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-              <Button className="w-full" disabled={busy}>
+              <Button type="submit" className="h-12 w-full justify-between rounded-xl bg-indigo-700 text-white hover:bg-indigo-800" disabled={busy}>
                 {busy ? 'Validando...' : 'Entrar'}
+                <ArrowRight aria-hidden="true" className="size-4" />
               </Button>
+              <InstallAppButton admin className="w-full" />
             </div>
           </form>
-        </section>
-      </div>
+      </section>
     </main>
   );
 }
