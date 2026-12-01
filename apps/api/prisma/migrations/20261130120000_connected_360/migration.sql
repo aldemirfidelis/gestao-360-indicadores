@@ -49,8 +49,9 @@ WHERE a."treatmentId" IS NULL
   AND t."indicatorId" = d."indicatorId"
   AND t."periodRef" = d."periodRef";
 
--- 4) Situação da tratativa recalculada pelos planos (mesma regra da API),
---    sem desfazer tratativas já resolvidas, concluídas, não resolvidas ou ignoradas.
+-- 4) Tratativa presa antes da fase de ações (o plano existia, mas a tratativa nunca
+--    foi sincronizada) passa a refletir os planos, pela mesma regra da API. Situações
+--    já na fase de ações ou decididas (evidência, reavaliação, resolvida...) não mudam.
 WITH agg AS (
   SELECT a."companyId", a."treatmentId" AS id,
          bool_and(a."status" IN ('DONE', 'DONE_LATE', 'CANCELLED', 'EFFECTIVE', 'INEFFECTIVE')) AS all_final,
@@ -75,7 +76,10 @@ SET "status" = target.status, "updatedAt" = NOW()
 FROM target
 WHERE t."id" = target.id
   AND t."companyId" = target."companyId"
-  AND t."status" NOT IN ('RESOLVED', 'CONCLUDED', 'UNRESOLVED', 'IGNORED_TEMPORARILY')
+  AND t."status" IN (
+    'OUT_OF_GOAL', 'AWAITING_CAUSE_ANALYSIS', 'CAUSE_ANALYSIS_CREATED',
+    'MEETING_SCHEDULED', 'MEETING_COMPLETED', 'ACTION_PLAN_CREATED'
+  )
   AND t."status" <> target.status;
 
 -- 5) Tratativa cujo desvio já tem causa analisada (e ainda sem plano) deixa de "aguardar análise".
