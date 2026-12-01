@@ -2203,3 +2203,34 @@ Projetos acima.
   manifesto do Admin, e a sessão pública da demonstração (84 indicadores,
   Visão 360, Painel Executivo, busca, Meu Dia, escrita 403).
 - Logs desta publicação em `/tmp/g360-portal-release-20261201` na Vultr.
+
+### Correção da rolagem do Painel (2026-12-01, publicada)
+
+- Relato do usuário (captura em 1920×880): no Painel, ao rolar até o fim, a
+  barra lateral e o conteúdo subiam e sobrava uma faixa vazia embaixo. No
+  celular a faixa passava de 600 px, com cabeçalho e atalhos fora do lugar.
+- Causa: a tabela acessível do gráfico "Entradas por dia" tinha `sr-only`
+  na própria `<table>`. Tabela não encolhe para 1 px (ocupava 272×384 px
+  invisível) e, sem ancestral posicionado dentro de `main.workspace-main`,
+  escapava da área de rolagem e deixava o documento mais alto que a janela
+  (1.023 px em 880; 1.468 px em 844 no celular). Com duas barras de
+  rolagem, no fim do conteúdo o navegador passava a rolar a página.
+- Correção (`b60d1f7`): a tabela fica dentro de um bloco `sr-only` e
+  `.workspace-main` ganhou `position: relative` nos dois shells (Portal
+  Admin e sistema das empresas). Uma sonda nas 34 telas dos testes
+  Playwright não achou outro elemento visível que mude de referência. Teste
+  novo em `tests/e2e/platform-admin-portal.spec.ts` rola até o fim em
+  1920×880 e 390×844 e exige que a página não se mova e que o menu chegue
+  ao rodapé da janela. Build web e 48 cenários Playwright aprovados.
+- Publicação: backup
+  `db-backups/pre-scroll-fix-20261201/g360-20261201-110624.dump`
+  (6.026.074 bytes, modo 600, 4.218 itens, leitura integral, SHA-256
+  `8f3d1fb221130a95d1d4cae4e63a9be798981e731370c39a694afd5c418135d9`);
+  retorno `g360-api:rollback-bb34dc1-scroll-20261201` e Web equivalente;
+  imagens montadas antes com o portal no ar (web 152 s, API em cache);
+  `make deploy` de 11:09:24Z a 11:09:53Z (08:09 em São Paulo, 29 s).
+  Versão `1.0.0+b60d1f7a`.
+- Depois: imagens em uso iguais a `latest`, zero erros na API e na web desde
+  o boot, 160 migrations, saúde 200. Pela internet, 34/34, e a folha de
+  estilo publicada já traz `.workspace-main` com `position: relative`.
+- Logs em `/tmp/g360-scroll-release-20261201` na Vultr.
