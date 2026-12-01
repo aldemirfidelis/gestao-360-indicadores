@@ -121,6 +121,15 @@ export const PLAN_BUSINESS_MODULES: Record<string, string[]> = {
 
 const byCode = new Map(BUSINESS_MODULES.map((m) => [m.code, m]));
 
+/**
+ * Abas com ao menos um módulo ativo no escopo do produto. As abas inteiramente
+ * suspensas (ex.: Serviço Pessoal, Gestão de Prêmio) saem das telas de planos e
+ * da matriz do Portal Admin até a reativação.
+ */
+export function activeBusinessModules(): BusinessModule[] {
+  return BUSINESS_MODULES.filter((module) => module.members.some(isProductModuleActive));
+}
+
 /** Membros granulares de uma aba de negócio (vazio se o código não existir). */
 export function businessModuleMembers(code: string): string[] {
   return byCode.get(code)?.members ?? [];

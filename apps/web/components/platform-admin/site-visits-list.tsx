@@ -101,7 +101,7 @@ export const SiteVisitsList = forwardRef<HTMLDivElement, { period: { from: strin
 
     return (
       <div ref={ref} className="scroll-mt-4">
-        <section className="border bg-white">
+        <section className="rounded-2xl border bg-card shadow-sm">
           <div className="border-b px-4 py-3">
             <h2 className="text-sm font-semibold">Visitas</h2>
             <p className="text-xs text-muted-foreground">Cada acesso, do mais recente para o mais antigo. Clique numa linha para ver o caminho da pessoa no site e na demonstração.</p>
@@ -115,7 +115,7 @@ export const SiteVisitsList = forwardRef<HTMLDivElement, { period: { from: strin
                 aria-pressed={filters.status === tab.key}
                 className={cn(
                   'px-2.5 py-1.5 text-xs font-medium transition-colors',
-                  filters.status === tab.key ? 'bg-[#101820] text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                  filters.status === tab.key ? 'rounded-lg bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
                 )}
               >
                 {tab.label}
@@ -296,7 +296,7 @@ function VisitDialog({ id, onClose, onOpen }: { id: string | null; onClose: () =
                     <li key={c.id}>
                       <span className="font-medium">{c.name}</span> · {c.company}
                       {c.role ? ` · ${c.role}` : ''} ·{' '}
-                      <a href={`mailto:${c.email}`} className="text-cyan-700 hover:underline">{c.email}</a>
+                      <a href={`mailto:${c.email}`} className="text-primary hover:underline">{c.email}</a>
                       {c.phone ? ` · ${c.phone}` : ''}
                       <span className="block text-xs text-muted-foreground">{c.requestType} · {fmtDateTime(c.createdAt)} · a mensagem está em HelpDesk e Caixa de Entrada</span>
                     </li>
@@ -359,7 +359,7 @@ function VisitDialog({ id, onClose, onOpen }: { id: string | null; onClose: () =
                     </thead>
                     <tbody>
                       {v.history.map((h) => (
-                        <tr key={h.id} className={h.id === v.id ? 'bg-cyan-50/60' : 'cursor-pointer'} onClick={() => h.id !== v.id && onOpen(h.id)}>
+                        <tr key={h.id} className={h.id === v.id ? 'bg-primary/5' : 'cursor-pointer'} onClick={() => h.id !== v.id && onOpen(h.id)}>
                           <td className="whitespace-nowrap font-mono text-xs">
                             {fmtDateTime(h.startedAt)}
                             {h.id === v.id && <span className="ml-1 font-sans text-muted-foreground">(esta)</span>}

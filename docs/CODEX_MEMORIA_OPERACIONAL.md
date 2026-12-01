@@ -2068,3 +2068,110 @@ Projetos acima.
   três alvos, embora o Alpine use só `linux-musl-openssl-3.0.x`, e
   dependências novas). Sem impacto funcional; enxugar numa próxima rodada.
 - Logs desta publicação em `/tmp/g360-v1-release-20261130` na Vultr.
+
+## Revisão visual e de experiência (2026-11-30, trabalho local)
+
+- Estrutura comum do portal com navegação por área de trabalho, estratégia e
+  execução. A busca e os comandos de conta se adaptam ao tamanho da tela.
+  Os atalhos e as seções continuam sujeitos ao catálogo ativo e às permissões.
+- Cabeçalhos, cartões de métricas, painéis, tabelas e estados vazios seguem uma
+  hierarquia visual comum. Busca, notificações e ordenação aceitam teclado.
+- Meu Dia prioriza a lista de trabalho e deixa o resumo assistido em uma seção
+  expansível. No celular, os cartões ocupam uma única faixa e a seleção de
+  seção tem um controle próprio. O botão de ajuda fica acima dos atalhos.
+- Login revisado com opção de revelar a senha. Planos de ação e Documentos
+  mostram busca e controles principais primeiro. Central de Impactos,
+  Indicadores, Painel Executivo, Relatórios e Tarefas tiveram ajustes de
+  hierarquia, filtros e controles para telas estreitas.
+- Build web nativo com 100 páginas estáticas geradas, checagem de tipos e lint
+  sem erros, 134 testes unitários e 30 cenários Playwright aprovados sobre o
+  build final com APIs simuladas. Capturas em 320, 390 e 1.440 px e conferência
+  visual do Meu Dia nos temas claro e escuro.
+- A revisão visual está no checkout local. Evidências em
+  `test-results/g360-layout`. As alterações da demonstração corporativa
+  permanecem no checkout, fora desta revisão.
+
+## PWA e uso móvel (2026-11-30, trabalho local)
+
+- Gestão 360 e G360 Admin têm manifestos próprios. O primeiro abre Meu Dia
+  e mantém o identificador das instalações existentes. O segundo abre o
+  Painel Administrativo Global e traz atalhos para Empresas, Usuários e a
+  Caixa de Entrada. O Next serve os manifestos no cabeçalho HTML inicial.
+- O comando Instalar aplicativo fica no login e no menu de conta de cada
+  ambiente. Ele abre a janela de instalação quando o navegador a oferece e
+  senão mostra instruções de acordo com o dispositivo.
+- As áreas autenticadas informam perda de conexão. O service worker serve
+  uma página de contingência com a ação Tentar novamente e mantém API e dados
+  autenticados fora do cache. O reenvio da fila existente fica vinculado à
+  sessão do sistema principal.
+- O Admin Global oferece atalhos inferiores e menu completo em telas
+  estreitas. O seletor de empresa fica disponível nas seções que precisam
+  dele. Empresas, Usuários e a Matriz de Módulos usam cartões no celular.
+  Mensagens e chamados abrem em uma tela de detalhes com ação de voltar.
+- Formulários e diálogos respeitam as áreas seguras e a altura disponível da
+  tela. A verificação de PWA fica em `tests/e2e/mobile-pwa.spec.ts`, com
+  evidências locais em `test-results/g360-pwa`.
+- Build web focado aprovado com 100 páginas estáticas. Passaram 134 testes
+  unitários e 38 cenários Playwright no build local com APIs simuladas,
+  incluindo os oito cenários novos de PWA e uso móvel. Conferência visual
+  no celular emulado e no desktop. Publicação pendente.
+
+## Portal Admin Global modernizado (2026-12-01, Claude Code)
+
+- Pedido do usuário: analisar o Portal Admin inteiro, atualizar e modernizar.
+  O componente único de 3.511 linhas virou um shell
+  (`components/platform-admin/platform-admin-app.tsx`) com seções em
+  `components/platform-admin/sections/*`, carregadas sob demanda (rota
+  `/platform-admin` com 106 kB de JS inicial). Registro de seções com
+  permissões em `admin-sections.ts`; rótulos em português em
+  `admin-format.ts` (nada de `ACTIVE`, `HERDADO_DO_PLANO` ou
+  `COMPANY_UPDATE` na tela).
+- Navegação por grupos (Visão geral, Clientes, Empresa selecionada, Site e
+  presença, Plataforma), filtrada pelas permissões do usuário interno; busca
+  rápida Ctrl/⌘ + K para seções, empresas e ações; seletor de empresa com
+  busca por nome ou CNPJ; menu da conta; tema escuro (paleta dos gráficos
+  validada nos dois temas, inclusive Visitantes do Site); voltar do
+  navegador funciona (seção e detalhes no endereço). Atalhos e cartões do
+  celular feitos pela outra IA foram mantidos.
+- Painel com dados reais: entradas por dia (14 dias, horário de Brasília),
+  empresas mais ativas, empresas por plano com nome, pendências que abrem a
+  seção certa, versão publicada (`APP_VERSION`, agora também no container da
+  API pelo `docker-compose.droplet.yml`), tempo no ar, tamanho do banco e
+  migrations do `_prisma_migrations`. Saíram painéis que liam tabelas nunca
+  preenchidas (backups, releases, jobs) e o gráfico "módulos mais usados",
+  que sempre dava o mesmo número. O alerta de módulos bloqueados passou a
+  contar empresas, não linhas.
+- Novas funções: Equipe interna (convite com senha temporária, papéis,
+  bloqueio, redefinição de senha, encerrar sessões; sempre resta um Platform
+  Owner ativo e só Owner mexe em Owner), Minha conta (troca de senha com
+  regras, dispositivos conectados), senha temporária obriga a troca antes de
+  abrir o portal (a API responde 403 `PASSWORD_CHANGE_REQUIRED` fora do
+  perfil e da troca), Segurança com sessões por dispositivo, acessos negados
+  e modo suporte com histórico e encerramento, auditorias com filtros,
+  paginação e diferença campo a campo, Empresas com contrato e responsáveis,
+  Planos em reais.
+- API: permissões novas `platform.inbox.view`, `platform.inbox.manage` e
+  `platform.portal.manage` (o bootstrap concede aos papéis de sistema no
+  boot); controllers antigos das telas embutidas passaram a exigir permissão
+  de escrita e empresa selecionada nas gravações (antes qualquer usuário
+  interno, inclusive o auditor, gravava, e sem cabeçalho caía na primeira
+  empresa); validação Zod nas entradas do portal; catálogo de módulos e
+  planos reconciliado uma vez por processo (antes cada leitura da matriz
+  fazia centenas de upserts); abas de módulos suspensos no produto fora da
+  matriz e dos planos, sem apagar a composição salva; busca de empresa por
+  CNPJ só com dígitos; auditoria de domínio grava o autor do Portal Admin no
+  payload (antes a gravação falhava pela chave de usuário e o registro se
+  perdia).
+- Validação local: API com 1.081 testes (143 arquivos, 25 novos), `tsc`,
+  lint e build; API compilada contra PostgreSQL 17 descartável com as 160
+  migrations e 70 verificações HTTP aprovadas (empresas, matriz, planos,
+  sessões, equipe, senha temporária, auditoria, Minha conta), sem linhas de
+  erro no log; web com `tsc`, lint, 148 testes unitários e build focado
+  (`/platform-admin` com 106 kB de JS inicial); Playwright com 47 cenários
+  aprovados sobre o build final com API simulada (9 novos do portal em
+  `tests/e2e/platform-admin-portal.spec.ts`, os 8 de PWA da outra IA
+  ajustados à nova interface e os 30 de interface e site), mais capturas em
+  1.440 e 390 px nos temas claro e escuro.
+- Atenção na publicação: usuário interno com `passwordResetRequired`
+  verdadeiro passa a ser levado à tela "Defina a sua senha" antes de usar o
+  portal.

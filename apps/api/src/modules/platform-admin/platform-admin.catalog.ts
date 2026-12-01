@@ -28,11 +28,16 @@ export const PLATFORM_PERMISSIONS = [
   ['platform.jobs.manage', 'Visualizar e reprocessar jobs', 'Jobs', 'manage'],
   ['platform.internal_users.manage', 'Gerenciar usuários internos da plataforma', 'Usuários Internos', 'manage'],
   ['platform.site_analytics.view', 'Visualizar visitantes do site e da demonstração', 'Visitantes do Site', 'view'],
+  ['platform.inbox.view', 'Ler contatos do site e chamados de suporte', 'Caixa de Entrada', 'view'],
+  ['platform.inbox.manage', 'Responder chamados e tratar contatos do site', 'Caixa de Entrada', 'manage'],
+  ['platform.portal.manage', 'Configurar a Central do Portal, a ajuda e a presença digital', 'Central do Portal', 'manage'],
 ] as const;
 
 const ALL = PLATFORM_PERMISSIONS.map(([key]) => key);
-// Visitantes do site trazem IP e localização: ficam só com Platform Owner e Super Admin.
-const VIEW_ONLY = ALL.filter((key) => (key.endsWith('.view') || key.endsWith('.health') || key.endsWith('.read')) && key !== 'platform.site_analytics.view');
+// Dados pessoais de visitantes e contatos (IP, localização, e-mail, telefone)
+// não entram no papel de auditoria somente leitura.
+const PERSONAL_DATA_VIEWS = new Set<string>(['platform.site_analytics.view', 'platform.inbox.view']);
+const VIEW_ONLY = ALL.filter((key) => (key.endsWith('.view') || key.endsWith('.health') || key.endsWith('.read')) && !PERSONAL_DATA_VIEWS.has(key));
 
 export const PLATFORM_ROLES = [
   {
@@ -75,6 +80,8 @@ export const PLATFORM_ROLES = [
       'platform.audit_logs.view',
       'platform.support_mode.start',
       'platform.integrations.manage',
+      'platform.inbox.view',
+      'platform.inbox.manage',
     ],
   },
   {
@@ -104,6 +111,7 @@ export const PLATFORM_ROLES = [
       'platform.integrations.manage',
       'platform.jobs.manage',
       'platform.database.health',
+      'platform.portal.manage',
     ],
   },
   {
@@ -118,6 +126,8 @@ export const PLATFORM_ROLES = [
       'platform.plans.view',
       'platform.plans.manage',
       'platform.audit_logs.view',
+      'platform.inbox.view',
+      'platform.inbox.manage',
     ],
   },
   {

@@ -32,25 +32,15 @@ import {
 } from '@/lib/site-visits';
 import { cn } from '@/lib/utils';
 import { NO_VISIT_FILTERS, SiteVisitsList, type VisitFilters } from './site-visits-list';
+import { useVizPalette, type VizPalette } from './admin-viz';
 
-// Cores dos gráficos (paleta de referência validada para a superfície branca dos painéis do portal,
-// que só tem tema claro): séries do gráfico diário, rampa ordinal das etapas e rampa sequencial do mapa.
-const VIZ = {
-  surface: '#ffffff',
-  grid: '#e1e0d9',
-  axis: '#c3c2b7',
-  muted: '#898781',
-  track: '#cde2fb',
-  series: ['#2a78d6', '#eb6834', '#1baf7a'],
-  ordinal: ['#86b6ef', '#5598e7', '#2a78d6', '#1c5cab', '#104281'],
-  sequential: ['#cde2fb', '#9ec5f4', '#6da7ec', '#3987e5', '#256abf', '#184f95', '#0d366b'],
-  empty: '#f0efec',
-};
+// Cores dos gráficos nos dois temas (paletas validadas contra a superfície dos cartões):
+// séries do gráfico diário, rampa ordinal das etapas e rampa sequencial do mapa.
 
-/** n passos da rampa ordinal, do mais claro ao mais escuro, sempre espaçados. */
-function ordinalSteps(n: number) {
-  if (n <= 1) return [VIZ.ordinal[2]];
-  return Array.from({ length: n }, (_, i) => VIZ.ordinal[Math.round((i * (VIZ.ordinal.length - 1)) / (n - 1))]);
+/** n passos da rampa ordinal, do mais suave ao mais forte, sempre espaçados. */
+function ordinalSteps(n: number, viz: VizPalette) {
+  if (n <= 1) return [viz.ordinal[2]];
+  return Array.from({ length: n }, (_, i) => viz.ordinal[Math.round((i * (viz.ordinal.length - 1)) / (n - 1))]);
 }
 
 type RangeKey = 'today' | '7' | '30' | '90' | 'custom';
@@ -81,7 +71,7 @@ const HEATMAP_MOVES: Record<string, [number, number]> = { ArrowLeft: [0, -1], Ar
 
 function Card({ title, subtitle, actions, children, className }: { title: string; subtitle?: ReactNode; actions?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={cn('border bg-white', className)}>
+    <section className={cn('rounded-2xl border bg-card shadow-sm', className)}>
       <div className="flex min-h-12 items-start justify-between gap-3 border-b px-4 py-3">
         <div className="min-w-0">
           <h2 className="text-sm font-semibold">{title}</h2>
@@ -96,8 +86,8 @@ function Card({ title, subtitle, actions, children, className }: { title: string
 
 function StatTile({ label, value, hint }: { label: string; value: string; hint: string }) {
   return (
-    <div className="border bg-white p-4">
-      <div className="text-xs font-medium uppercase tracking-[0.12em] text-muted-foreground">{label}</div>
+    <div className="rounded-2xl border bg-card p-4 shadow-sm">
+      <div className="text-xs font-medium text-muted-foreground">{label}</div>
       <div className="mt-2 text-2xl font-semibold">{value}</div>
       <div className="mt-1 text-xs text-muted-foreground">{hint}</div>
     </div>
@@ -106,7 +96,7 @@ function StatTile({ label, value, hint }: { label: string; value: string; hint: 
 
 function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
-    <button type="button" onClick={onClick} className="shrink-0 text-xs font-medium text-cyan-700 hover:underline">
+    <button type="button" onClick={onClick} className="shrink-0 text-xs font-medium text-primary hover:underline">
       {children}
     </button>
   );
@@ -118,8 +108,9 @@ function Empty({ children = 'Sem dados no período.' }: { children?: ReactNode }
 
 /** Lista com barra fina: rótulo, número e participação no total. Faixas ordenadas usam a rampa ordinal. */
 function BarList({ rows, total, ordinal = false, empty }: { rows: { key: string; label: ReactNode; value: number }[]; total: number; ordinal?: boolean; empty?: string }) {
+  const VIZ = useVizPalette();
   if (!rows.some((r) => r.value > 0)) return <Empty>{empty}</Empty>;
-  const colors = ordinal ? ordinalSteps(rows.length) : null;
+  const colors = ordinal ? ordinalSteps(rows.length, VIZ) : null;
   return (
     <ul className="space-y-3">
       {rows.map((r, i) => (
@@ -140,6 +131,7 @@ function BarList({ rows, total, ordinal = false, empty }: { rows: { key: string;
 }
 
 function Funnel({ t }: { t: SiteOverview['totals'] }) {
+  const VIZ = useVizPalette();
   const steps = [
     { label: 'Entraram no site', value: t.visits },
     { label: 'Se interessaram (2+ páginas, metade da página inicial ou 30 s)', value: t.engaged },
@@ -170,22 +162,25 @@ function Funnel({ t }: { t: SiteOverview['totals'] }) {
   );
 }
 
-const DAILY_SERIES = [
-  { key: 'visitors', label: 'Visitantes únicos', color: VIZ.series[0] },
-  { key: 'demo', label: 'Entraram na demo', color: VIZ.series[1] },
-  { key: 'contacts', label: 'Contatos', color: VIZ.series[2] },
-] as const;
+function dailySeries(viz: VizPalette) {
+  return [
+    { key: 'visitors', label: 'Visitantes únicos', color: viz.series[0] },
+    { key: 'demo', label: 'Entraram na demo', color: viz.series[1] },
+    { key: 'contacts', label: 'Contatos', color: viz.series[2] },
+  ] as const;
+}
 
 function LineKey({ color }: { color: string }) {
   return <span className="inline-block h-0.5 w-3 shrink-0 rounded-full" style={{ background: color }} aria-hidden />;
 }
 
 function DailyTooltip({ active, payload, label }: { active?: boolean; payload?: { dataKey?: string | number; value?: number | string }[]; label?: string }) {
+  const VIZ = useVizPalette();
   if (!active || !payload?.length || !label) return null;
   return (
-    <div className="border bg-white px-3 py-2 text-xs shadow-sm">
+    <div className="rounded-lg border bg-popover px-3 py-2 text-xs shadow-md">
       <div className="mb-1 text-muted-foreground">{fmtDay(label)}</div>
-      {DAILY_SERIES.map((s) => (
+      {dailySeries(VIZ).map((s) => (
         <div key={s.key} className="flex items-center gap-2">
           <LineKey color={s.color} />
           <strong className="tabular-nums">{fmtNumber(Number(payload.find((p) => p.dataKey === s.key)?.value ?? 0))}</strong>
@@ -197,6 +192,8 @@ function DailyTooltip({ active, payload, label }: { active?: boolean; payload?: 
 }
 
 function DailyChart({ rows }: { rows: SiteOverview['daily'] }) {
+  const VIZ = useVizPalette();
+  const DAILY_SERIES = dailySeries(VIZ);
   const [table, setTable] = useState(false);
   return (
     <div>
@@ -267,8 +264,9 @@ function DailyChart({ rows }: { rows: SiteOverview['daily'] }) {
   );
 }
 
-/** Dias da semana × horas (Brasília): quanto mais escuro, mais visitas. Setas do teclado percorrem as células. */
+/** Dias da semana × horas (Brasília): quanto mais intensa a cor, mais visitas. Setas do teclado percorrem as células. */
 function Heatmap({ cells }: { cells: SiteOverview['heatmap'] }) {
+  const VIZ = useVizPalette();
   const [table, setTable] = useState(false);
   const [cursor, setCursor] = useState({ dow: 1, hour: 9 });
   const [tip, setTip] = useState<{ dow: number; hour: number; x: number; y: number } | null>(null);
@@ -310,7 +308,7 @@ function Heatmap({ cells }: { cells: SiteOverview['heatmap'] }) {
           <span />
         )}
         <div className="flex items-center gap-3">
-          <div className="flex items-center gap-1 text-xs" aria-label="Escala: quanto mais escuro, mais visitas">
+          <div className="flex items-center gap-1 text-xs" aria-label="Escala: quanto mais intensa a cor, mais visitas">
             <span>Menos</span>
             {[VIZ.empty, ...VIZ.sequential].map((c) => (
               <span key={c} className="h-3 w-3" style={{ background: c }} aria-hidden />
@@ -365,7 +363,7 @@ function Heatmap({ cells }: { cells: SiteOverview['heatmap'] }) {
                       data-cell={`${dow}-${h}`}
                       tabIndex={cursor.dow === dow && cursor.hour === h ? 0 : -1}
                       aria-label={`${d}, ${h}h: ${fmtNumber(v)} visita(s)`}
-                      className="h-6 rounded-[2px] outline-none ring-[#101820] focus-visible:ring-2 hover:opacity-80"
+                      className="h-6 rounded-[2px] outline-none ring-ring focus-visible:ring-2 hover:opacity-80"
                       style={{ background: color(v) }}
                       onMouseEnter={(e) => show(dow, h, e.currentTarget)}
                       onFocus={(e) => {
@@ -381,7 +379,7 @@ function Heatmap({ cells }: { cells: SiteOverview['heatmap'] }) {
             ))}
             {tip && (
               <div
-                className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap border bg-white px-2 py-1 text-xs shadow-sm"
+                className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-md border bg-popover px-2 py-1 text-xs shadow-md"
                 style={{ left: tip.x, top: tip.y - 4 }}
                 role="status"
               >
@@ -401,7 +399,7 @@ function Heatmap({ cells }: { cells: SiteOverview['heatmap'] }) {
 /** Quadro "por origem / estado / aparelho...": visitas, quantas entraram na demo e quantas chamaram a equipe. */
 function BreakdownCard({ title, subtitle, rows, format, onSelect, empty }: { title: string; subtitle?: string; rows: BreakdownRow[]; format: (r: BreakdownRow) => ReactNode; onSelect?: (r: BreakdownRow) => void; empty?: string }) {
   return (
-    <section className="border bg-white">
+    <section className="rounded-2xl border bg-card shadow-sm">
       <div className="border-b px-4 py-3">
         <h2 className="text-sm font-semibold">{title}</h2>
         {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
@@ -424,7 +422,7 @@ function BreakdownCard({ title, subtitle, rows, format, onSelect, empty }: { tit
                 <tr key={`${r.label}-${r.sub}-${i}`}>
                   <td className="max-w-[15rem]">
                     {onSelect && r.label ? (
-                      <button type="button" onClick={() => onSelect(r)} className="block max-w-full truncate text-left hover:text-cyan-700 hover:underline" title="Ver estas visitas na lista">
+                      <button type="button" onClick={() => onSelect(r)} className="block max-w-full truncate text-left hover:text-primary hover:underline" title="Ver estas visitas na lista">
                         {format(r)}
                       </button>
                     ) : (
@@ -478,14 +476,14 @@ export function SiteVisitorsSection() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {d && <span className={cn('pill', d.liveNow ? 'pill-green' : 'pill-gray')}>{fmtNumber(d.liveNow)} no site agora</span>}
-          <div className="flex border bg-white p-0.5 text-xs" role="group" aria-label="Período">
+          <div className="flex rounded-xl border bg-muted/40 p-1 text-xs" role="group" aria-label="Período">
             {RANGES.map((r) => (
               <button
                 key={r.key}
                 type="button"
                 onClick={() => setRange(r.key)}
                 aria-pressed={range === r.key}
-                className={cn('px-2.5 py-1.5 font-medium', range === r.key ? 'bg-[#101820] text-white' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
+                className={cn('px-2.5 py-1.5 font-medium', range === r.key ? 'rounded-lg bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:bg-muted hover:text-foreground')}
               >
                 {r.label}
               </button>
@@ -503,7 +501,7 @@ export function SiteVisitorsSection() {
       {overview.isLoading ? (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="h-28 animate-pulse border bg-white" />
+            <div key={index} className="h-28 animate-pulse rounded-2xl border bg-muted" />
           ))}
         </div>
       ) : overview.isError || !d || !t ? (
@@ -685,7 +683,7 @@ export function SiteVisitorsSection() {
 
           <SiteVisitsList ref={listRef} period={period} filters={filters} onFilters={setFilters} />
 
-          <div className="flex flex-col gap-4 border bg-white p-4 text-xs leading-relaxed text-muted-foreground sm:flex-row sm:items-start sm:justify-between">
+          <div className="flex flex-col gap-4 rounded-2xl border bg-card p-4 text-xs leading-relaxed text-muted-foreground sm:flex-row sm:items-start sm:justify-between">
             <p className="max-w-3xl">
               Localização aproximada pelo IP, calculada no servidor sem enviar o IP a terceiros (
               <a href="https://db-ip.com" target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">

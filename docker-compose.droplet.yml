@@ -55,6 +55,8 @@ services:
       NODE_ENV: production
       PORT: "3333"
       API_PREFIX: api
+      # Versão publicada (scripts/deploy.sh); o Portal Admin mostra no painel e em Sistema.
+      APP_VERSION: ${APP_VERSION:-1.0.0+local}
     networks:
       - g360
     expose:

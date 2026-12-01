@@ -5,7 +5,7 @@ import { Request } from 'express';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { requireSecret } from '../../../common/env';
 import { swallow } from '../../../common/logging/swallow';
-import { PLATFORM_PERMISSIONS_KEY } from '../decorators/platform-permissions.decorator';
+import { PLATFORM_ALLOW_PENDING_PASSWORD_KEY, PLATFORM_PERMISSIONS_KEY } from '../decorators/platform-permissions.decorator';
 import { hasPlatformPermission } from '../platform-admin.access';
 import { PlatformAdminIdentity, PlatformAdminRequest } from '../platform-admin.types';
 
@@ -67,6 +67,18 @@ export class PlatformAdminAuthGuard implements CanActivate {
       session.user.status !== 'ACTIVE'
     ) {
       throw new UnauthorizedException('Sessão interna inválida, expirada ou revogada.');
+    }
+
+    // Senha temporária (convite ou redefinição): só o perfil e a troca de senha
+    // ficam abertos até a pessoa definir a própria senha.
+    if (session.user.passwordResetRequired) {
+      const allowPending = this.reflector.getAllAndOverride<boolean>(PLATFORM_ALLOW_PENDING_PASSWORD_KEY, [
+        context.getHandler(),
+        context.getClass(),
+      ]);
+      if (!allowPending) {
+        throw new ForbiddenException({ message: 'Defina uma nova senha para continuar.', code: 'PASSWORD_CHANGE_REQUIRED' });
+      }
     }
 
     const roles = session.user.roles.map((item) => item.role.code);

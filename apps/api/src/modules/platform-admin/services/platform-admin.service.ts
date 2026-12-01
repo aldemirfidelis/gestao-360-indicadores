@@ -1,17 +1,34 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CompanyStatus, Prisma } from '@prisma/client';
+import { isProductModuleActive } from '@g360/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { PlatformAdminAuditService } from './platform-admin-audit.service';
 import { PlatformAdminIdentity } from '../platform-admin.types';
 import { PLATFORM_MODULES, PLATFORM_PLANS } from '../platform-admin.catalog';
 import { isModuleEffectivelyActive } from '../platform-admin.access';
-import { alwaysOnModuleCodes, BUSINESS_MODULES, businessModuleMembers, expandPlanModules, nonBlockableModuleCodes } from '../../portal-admin/business-modules';
+import { activeBusinessModules, alwaysOnModuleCodes, businessModuleMembers, expandPlanModules, nonBlockableModuleCodes } from '../../portal-admin/business-modules';
 import { prepareTenantFields } from '../../../common/tenant-fields';
 import { resolveSmtpConfig, buildTransport, smtpFrom } from '../../../common/smtp';
 import { revokeActiveSessions } from '../../auth/revoke-sessions';
 
 
 const BLOCKED_MODULE_STATUSES = ['BLOQUEADO', 'SUSPENSO', 'BLOCKED', 'SUSPENDED'];
+const CLOSED_TICKET_STATUSES = ['Resolvido', 'Encerrado', 'Cancelado'];
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SAO_PAULO_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** AAAA-MM-DD no horário de Brasília (sem horário de verão desde 2019: UTC-3). */
+function saoPauloDay(date: Date) {
+  return SAO_PAULO_DAY.format(date);
+}
+
+function saoPauloDayStart(now: Date, offsetDays = 0) {
+  return new Date(new Date(`${saoPauloDay(now)}T00:00:00-03:00`).getTime() + offsetDays * DAY_MS);
+}
+
+function saoPauloMonthStart(now: Date) {
+  return new Date(`${saoPauloDay(now).slice(0, 7)}-01T00:00:00-03:00`);
+}
 // Ativos por padrão em qualquer plano: Meu Dia, Tarefas, Atendimento e
 // Administração + módulos de sistema. "Padrão" ≠ "obrigatório": só a
 // infraestrutura do portal é inbloqueável (senão o cliente fica sem login/
@@ -82,26 +99,39 @@ interface ModuleUpdateInput {
 
 @Injectable()
 export class PlatformAdminService {
+  /**
+   * O catálogo de módulos, os planos padrão e os ambientes vêm do código: basta
+   * reconciliá-los uma vez por processo (ou no "Sincronizar catálogo"). Antes,
+   * cada leitura da matriz regravava o catálogo inteiro (centenas de upserts).
+   */
+  private moduleCatalogReady: Promise<void> | null = null;
+  private plansReady: Promise<void> | null = null;
+  private environmentsReady: Promise<void> | null = null;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly audit: PlatformAdminAuditService,
   ) {}
 
   async syncFoundation(user: PlatformAdminIdentity) {
+    this.moduleCatalogReady = null;
+    this.plansReady = null;
+    this.environmentsReady = null;
     await this.syncCatalogData();
     await this.audit.record({ user, action: 'SYNC_FOUNDATION', targetType: 'PlatformFoundation' });
-    return { ok: true };
+    return { ok: true, syncedAt: new Date().toISOString() };
   }
 
   async dashboard() {
     const now = new Date();
-    const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-    const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
-    const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const sevenDaysAgo = new Date(now.getTime() - 7 * DAY_MS);
+    const thirtyDaysAgo = new Date(now.getTime() - 30 * DAY_MS);
+    const dayStart = saoPauloDayStart(now);
+    const monthStart = saoPauloMonthStart(now);
+    const liveCompanies = await this.prisma.company.findMany({ where: { deletedAt: null }, select: { id: true, name: true, tradeName: true } });
+    const liveIds = liveCompanies.map((company) => company.id);
 
     const [
-      totalCompanies,
       companyStatus,
       profileStatus,
       totalUsers,
@@ -111,20 +141,17 @@ export class PlatformAdminService {
       accessesToday,
       accessesMonth,
       recentErrors,
-      modules,
-      moduleUsage,
-      integrations,
       health,
-      lastBackup,
-      nextBackup,
-      pendingMigrations,
-      currentRelease,
       alerts,
       recentAudit,
+      inbox,
+      companiesByPlan,
+      loginsByDay,
+      topCompanies,
+      lastSync,
     ] = await Promise.all([
-      this.prisma.company.count({ where: { deletedAt: null } }),
       this.prisma.company.groupBy({ by: ['status'], where: { deletedAt: null }, _count: { _all: true } }),
-      this.prisma.platformCompanyProfile.groupBy({ by: ['lifecycleStatus'], _count: { _all: true } }),
+      this.prisma.platformCompanyProfile.groupBy({ by: ['lifecycleStatus'], where: { companyId: { in: liveIds } }, _count: { _all: true } }),
       this.prisma.user.count({ where: { deletedAt: null } }),
       this.prisma.user.count({ where: { deletedAt: null, lastLoginAt: { gte: sevenDaysAgo } } }),
       this.prisma.user.count({ where: { deletedAt: null, lastLoginAt: { gte: thirtyDaysAgo } } }),
@@ -132,28 +159,30 @@ export class PlatformAdminService {
       this.prisma.auditLog.count({ where: { action: 'LOGIN', createdAt: { gte: dayStart } } }),
       this.prisma.auditLog.count({ where: { action: 'LOGIN', createdAt: { gte: monthStart } } }),
       this.prisma.platformAuditLog.count({ where: { result: 'ERROR', createdAt: { gte: thirtyDaysAgo } } }),
-      this.prisma.platformModuleCatalog.count(),
-      this.prisma.platformCompanyModule.groupBy({ by: ['moduleCode'], _count: { _all: true }, orderBy: { moduleCode: 'asc' } }),
-      this.prisma.platformIntegrationConfig.groupBy({ by: ['status'], _count: { _all: true } }),
-      this.databaseHealth(),
-      this.prisma.platformBackup.findFirst({ orderBy: { createdAt: 'desc' } }),
-      this.prisma.platformBackup.findFirst({ where: { status: 'SCHEDULED' }, orderBy: { createdAt: 'asc' } }),
-      this.prisma.platformMigrationRecord.count({ where: { status: 'PENDING' } }),
-      this.prisma.platformRelease.findFirst({ where: { environmentCode: 'production' }, orderBy: { createdAt: 'desc' } }),
-      this.adminAlerts(now),
-      this.prisma.platformAuditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 8 }),
+      this.systemHealth(),
+      this.adminAlerts(now, liveIds),
+      this.prisma.platformAuditLog.findMany({
+        orderBy: { createdAt: 'desc' },
+        take: 8,
+        select: { id: true, userEmail: true, action: true, companyId: true, moduleCode: true, targetLabel: true, result: true, createdAt: true },
+      }),
+      this.inboxSummary(),
+      this.companiesByPlan(liveIds),
+      this.loginsByDay(now, 14),
+      this.topCompaniesByLogins(thirtyDaysAgo, liveCompanies),
+      this.prisma.platformAuditLog.findFirst({ where: { action: 'SYNC_FOUNDATION' }, orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
     ]);
 
     const companyStatusMap = new Map(companyStatus.map((item) => [item.status, item._count._all]));
     const lifecycleMap = new Map(profileStatus.map((item) => [item.lifecycleStatus, item._count._all]));
-    const integrationMap = new Map(integrations.map((item) => [item.status, item._count._all]));
-    const moduleUsageRows = moduleUsage.map((item) => ({ moduleCode: item.moduleCode, companies: item._count._all }));
 
     return {
+      generatedAt: now.toISOString(),
       cards: {
-        totalCompanies,
+        totalCompanies: liveIds.length,
         activeCompanies: companyStatusMap.get(CompanyStatus.ACTIVE) ?? 0,
         suspendedCompanies: companyStatusMap.get(CompanyStatus.SUSPENDED) ?? 0,
+        inactiveCompanies: companyStatusMap.get(CompanyStatus.INACTIVE) ?? 0,
         implementationCompanies: lifecycleMap.get('IMPLEMENTATION') ?? 0,
         trialCompanies: lifecycleMap.get('TRIAL') ?? 0,
         totalUsers,
@@ -162,32 +191,64 @@ export class PlatformAdminService {
         onlineUsers,
         accessesToday,
         accessesMonth,
-        totalModules: modules,
         recentErrors,
-        integrationStatus: {
-          total: integrations.reduce((sum, item) => sum + item._count._all, 0),
-          active: integrationMap.get('ACTIVE') ?? integrationMap.get('enabled') ?? 0,
-          failing: integrationMap.get('ERROR') ?? integrationMap.get('FAILING') ?? 0,
-        },
+        unreadContacts: inbox.unreadContacts,
+        openTickets: inbox.openTickets,
         databaseStatus: health.status,
-        lastBackupAt: lastBackup?.finishedAt ?? lastBackup?.createdAt ?? null,
-        nextBackupAt: nextBackup?.createdAt ?? null,
-        currentVersion: currentRelease?.version ?? process.env.npm_package_version ?? '0.1.0',
-        pendingUpdates: pendingMigrations,
+        currentVersion: health.version,
+        lastCatalogSyncAt: lastSync?.createdAt ?? null,
       },
       charts: {
-        companiesByPlan: await this.companiesByPlan(),
-        modulesMostUsed: moduleUsageRows.sort((a, b) => b.companies - a.companies).slice(0, 8),
-        modulesLeastUsed: moduleUsageRows.sort((a, b) => a.companies - b.companies).slice(0, 8),
-        activeUsers: [
-          { label: '7 dias', value: active7d },
-          { label: '30 dias', value: active30d },
-        ],
+        companiesByPlan,
+        loginsByDay,
+        topCompanies,
       },
       alerts,
       health,
       recentAudit,
     };
+  }
+
+  /** Contadores leves para os selos da navegação (Caixa de Entrada). */
+  async inboxSummary() {
+    const [unreadContacts, openTickets, lastContact] = await Promise.all([
+      this.prisma.publicContactMessage.count({ where: { read: false } }),
+      this.prisma.supportTicket.count({ where: { status: { notIn: CLOSED_TICKET_STATUSES } } }),
+      this.prisma.publicContactMessage.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    ]);
+    return { unreadContacts, openTickets, lastContactAt: lastContact?.createdAt ?? null };
+  }
+
+  /** Entradas por dia (horário de Brasília) nos últimos `days` dias, com zeros nos dias sem acesso. */
+  private async loginsByDay(now: Date, days: number) {
+    const since = saoPauloDayStart(now, -(days - 1));
+    const rows = await this.prisma.$queryRaw<Array<{ day: string; logins: number }>>`
+      SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Sao_Paulo')::date, 'YYYY-MM-DD') AS day,
+             COUNT(*)::int AS logins
+      FROM "AuditLog"
+      WHERE action = 'LOGIN' AND "createdAt" >= ${since}
+      GROUP BY 1
+      ORDER BY 1
+    `.catch(() => [] as Array<{ day: string; logins: number }>);
+    const byDay = new Map(rows.map((row) => [row.day, Number(row.logins)]));
+    return Array.from({ length: days }, (_, index) => {
+      const day = saoPauloDay(new Date(since.getTime() + index * DAY_MS + 12 * 60 * 60 * 1000));
+      return { day, logins: byDay.get(day) ?? 0 };
+    });
+  }
+
+  private async topCompaniesByLogins(since: Date, companies: Array<{ id: string; name: string; tradeName: string | null }>) {
+    const rows = await this.prisma.auditLog.groupBy({
+      by: ['companyId'],
+      where: { action: 'LOGIN', createdAt: { gte: since }, companyId: { in: companies.map((company) => company.id) } },
+      _count: { _all: true },
+      orderBy: { _count: { companyId: 'desc' } },
+      take: 6,
+    });
+    const names = new Map(companies.map((company) => [company.id, company.tradeName || company.name]));
+    return rows
+      .filter((row) => row.companyId)
+      .map((row) => ({ companyId: row.companyId as string, name: names.get(row.companyId as string) ?? 'Empresa', logins: row._count._all }));
   }
 
   async getSeoPresence() {
@@ -250,35 +311,58 @@ export class PlatformAdminService {
     return this.getSeoPresence();
   }
 
-  async listCompanies(params: { q?: string; status?: string; plan?: string; skip?: number; take?: number }) {
+  async listCompanies(params: { q?: string; status?: string; plan?: string; lifecycle?: string; skip?: number; take?: number }) {
     const where: Prisma.CompanyWhereInput = { deletedAt: null };
-    if (params.q) {
+    const q = params.q?.trim();
+    if (q) {
+      const digits = q.replace(/\D/g, '');
+      // CNPJ pode estar gravado com ou sem pontuação: só dígitos também encontram.
+      const byDigits = digits.length >= 4
+        ? await this.prisma.$queryRaw<Array<{ id: string }>>`
+            SELECT id FROM "Company"
+            WHERE "deletedAt" IS NULL AND regexp_replace(coalesce(cnpj, ''), '\\D', '', 'g') LIKE ${`%${digits}%`}
+          `.catch(() => [] as Array<{ id: string }>)
+        : [];
       where.OR = [
-        { name: { contains: params.q, mode: 'insensitive' } },
-        { tradeName: { contains: params.q, mode: 'insensitive' } },
-        { cnpj: { contains: params.q, mode: 'insensitive' } },
+        { name: { contains: q, mode: 'insensitive' } },
+        { tradeName: { contains: q, mode: 'insensitive' } },
+        { cnpj: { contains: q, mode: 'insensitive' } },
+        { email: { contains: q, mode: 'insensitive' } },
+        { slug: { contains: q, mode: 'insensitive' } },
+        ...(byDigits.length > 0 ? [{ id: { in: byDigits.map((row) => row.id) } }] : []),
       ];
     }
     if (params.status && ['ACTIVE', 'SUSPENDED', 'INACTIVE'].includes(params.status)) {
       where.status = params.status as CompanyStatus;
     }
+    // Plano e situação de implantação ficam no perfil: o filtro entra antes da
+    // paginação (antes ele era aplicado depois e o total ficava errado).
+    if (params.plan || params.lifecycle) {
+      const profiles = await this.prisma.platformCompanyProfile.findMany({
+        where: {
+          ...(params.plan ? { planCode: params.plan } : {}),
+          ...(params.lifecycle ? { lifecycleStatus: params.lifecycle } : {}),
+        },
+        select: { companyId: true },
+      });
+      where.id = { in: profiles.map((profile) => profile.companyId) };
+    }
 
-    const take = Math.min(Math.max(params.take ?? 50, 1), 200);
+    const take = Math.min(Math.max(params.take ?? 50, 1), 500);
     const skip = Math.max(params.skip ?? 0, 0);
     const [companies, total] = await Promise.all([
       this.prisma.company.findMany({ where, orderBy: { createdAt: 'desc' }, take, skip }),
       this.prisma.company.count({ where }),
     ]);
     const rows = await this.decorateCompanies(companies);
-    const filtered = params.plan ? rows.filter((row) => row.profile?.planCode === params.plan) : rows;
-    return { rows: filtered, total, take, skip };
+    return { rows, total, take, skip };
   }
 
   async getCompany(id: string) {
     const company = await this.prisma.company.findFirst({ where: { id, deletedAt: null } });
     if (!company) throw new NotFoundException('Empresa não encontrada.');
 
-    const [profile, users, branches, orgNodes, indicators, actions, documents, audits, forms, modules, logs, integrations, support] =
+    const [profile, users, branches, orgNodes, indicators, actions, documents, audits, forms, modules, logs, integrations, support, statusHistory] =
       await Promise.all([
         this.prisma.platformCompanyProfile.findUnique({ where: { companyId: id } }),
         this.prisma.user.findMany({
@@ -309,6 +393,7 @@ export class PlatformAdminService {
         this.prisma.platformAuditLog.findMany({ where: { companyId: id }, orderBy: { createdAt: 'desc' }, take: 50 }),
         this.prisma.platformIntegrationConfig.findMany({ where: { companyId: id }, orderBy: { name: 'asc' } }),
         this.prisma.platformSupportSession.findMany({ where: { companyId: id }, orderBy: { createdAt: 'desc' }, take: 20 }),
+        this.prisma.platformCompanyStatusHistory.findMany({ where: { companyId: id }, orderBy: { createdAt: 'desc' }, take: 20 }),
       ]);
 
     return {
@@ -317,10 +402,35 @@ export class PlatformAdminService {
       usage: { users: users.length, branches, orgNodes, indicators, actions, documents, audits, forms },
       users,
       modules,
+      businessModules: await this.businessTabsFor(modules.map((item) => ({ code: item.module.code, status: item.assignment?.status ?? null })), profile?.planCode ?? 'ESSENCIAL'),
       logs,
       integrations,
       supportSessions: support,
+      statusHistory,
     };
+  }
+
+  /** Abas de negócio com o estado efetivo para a empresa (plano + exceções), na régua da matriz. */
+  private async businessTabsFor(modules: Array<{ code: string; status: string | null }>, planCode: string) {
+    const statusByCode = new Map(modules.map((item) => [item.code, item.status]));
+    const included = await this.prisma.platformPlanModule.findMany({
+      where: { included: true, plan: { code: planCode } },
+      select: { moduleCode: true },
+    });
+    const planModules = new Set(included.length > 0 ? included.map((row) => row.moduleCode) : expandPlanModules(planCode));
+    return activeBusinessModules().map((tab) => {
+      const members = activeMembers(tab.members);
+      const states = members.map((member) => statusByCode.get(member) ?? 'HERDADO_DO_PLANO');
+      const exceptions = states.filter((status) => status !== 'HERDADO_DO_PLANO');
+      const active = members.every((member) => isModuleEffectivelyActive(statusByCode.get(member), Boolean(tab.core) || planModules.has(member)));
+      return {
+        code: tab.code,
+        name: tab.name,
+        core: Boolean(tab.core),
+        active,
+        exception: exceptions.length > 0,
+      };
+    });
   }
 
   async createCompany(user: PlatformAdminIdentity, input: CompanyInput) {
@@ -474,14 +584,16 @@ export class PlatformAdminService {
     ]);
     const byKey = new Map(assignments.map((item) => [`${item.companyId}:${item.moduleCode}`, item]));
     const planByCompany = new Map(profiles.map((profile) => [profile.companyId, profile.planCode ?? 'ESSENCIAL']));
-    // Composição de cada plano em ABAS de negócio (aba inclusa = todos os membros inclusos),
-    // para a matriz mostrar "no plano" vs "fora do plano" sem o admin decorar a regra.
+    // Composição de cada plano em ABAS de negócio (aba inclusa = todos os membros
+    // ativos inclusos), para a matriz mostrar "no plano" vs "fora do plano".
     const planCompositions = plans.map((plan) => {
       const included = new Set(plan.modules.filter((m) => m.included).map((m) => m.moduleCode));
       return {
         code: plan.code,
         name: plan.name,
-        businessModules: BUSINESS_MODULES.filter((bm) => !bm.core && bm.members.every((member) => included.has(member))).map((bm) => bm.code),
+        businessModules: activeBusinessModules()
+          .filter((bm) => !bm.core && activeMembers(bm.members).every((member) => included.has(member)))
+          .map((bm) => bm.code),
       };
     });
     return {
@@ -503,9 +615,14 @@ export class PlatformAdminService {
     };
   }
 
-  /** Catálogo das 10 abas de negócio (com os códigos granulares de cada uma). */
+  /**
+   * Abas de negócio em uso no produto (com os códigos granulares de cada uma).
+   * Abas cujos módulos estão todos suspensos no escopo do produto ficam fora:
+   * não há o que liberar para o cliente. A composição salva nos planos continua
+   * no banco e volta a aparecer quando o módulo for reativado.
+   */
   listBusinessModules() {
-    return BUSINESS_MODULES.map((m) => ({
+    return activeBusinessModules().map((m) => ({
       code: m.code,
       name: m.name,
       menuOrder: m.menuOrder,
@@ -865,21 +982,117 @@ export class PlatformAdminService {
   }
 
   async sessions() {
-    const [companySessions, adminSessions] = await Promise.all([
+    const now = new Date();
+    const [companySessions, adminSessions, deniedLast24h, activeSupport] = await Promise.all([
       this.prisma.refreshToken.findMany({
-        where: { revokedAt: null, expiresAt: { gt: new Date() } },
+        where: { revokedAt: null, expiresAt: { gt: now } },
         orderBy: { createdAt: 'desc' },
-        take: 200,
-        include: { user: { select: { id: true, name: true, email: true, company: { select: { name: true, tradeName: true } } } } },
+        take: 300,
+        select: {
+          id: true,
+          createdAt: true,
+          expiresAt: true,
+          ip: true,
+          userAgent: true,
+          user: { select: { id: true, name: true, email: true, role: true, company: { select: { id: true, name: true, tradeName: true } } } },
+        },
       }),
       this.prisma.platformAdminSession.findMany({
-        where: { revokedAt: null, expiresAt: { gt: new Date() } },
+        where: { revokedAt: null, expiresAt: { gt: now } },
         orderBy: { createdAt: 'desc' },
         take: 100,
-        include: { user: { select: { id: true, name: true, email: true } } },
+        select: {
+          id: true,
+          createdAt: true,
+          lastSeenAt: true,
+          expiresAt: true,
+          ip: true,
+          userAgent: true,
+          user: { select: { id: true, name: true, email: true } },
+        },
       }),
+      this.prisma.platformAccessLog.count({ where: { result: 'DENIED', createdAt: { gte: new Date(now.getTime() - DAY_MS) } } }),
+      this.prisma.platformSupportSession.count({ where: { endedAt: null, expiresAt: { gt: now } } }),
     ]);
-    return { companySessions, adminSessions };
+    return { companySessions, adminSessions, deniedLast24h, activeSupport };
+  }
+
+  /** Encerra UMA sessão de usuário de empresa (refresh token) sem afetar as demais. */
+  async revokeCompanySession(user: PlatformAdminIdentity, id: string) {
+    const session = await this.prisma.refreshToken.findUnique({
+      where: { id },
+      select: { id: true, revokedAt: true, user: { select: { id: true, email: true, companyId: true } } },
+    });
+    if (!session) throw new NotFoundException('Sessão não encontrada.');
+    if (!session.revokedAt) await this.prisma.refreshToken.update({ where: { id }, data: { revokedAt: new Date() }, select: { id: true } });
+    await this.audit.record({
+      user,
+      action: 'USER_SESSION_REVOKE',
+      permissionKey: 'platform.users.manage',
+      companyId: session.user.companyId,
+      targetType: 'RefreshToken',
+      targetId: id,
+      targetLabel: session.user.email,
+    });
+    return { ok: true };
+  }
+
+  /** Encerra a sessão de um usuário interno (Portal Admin). */
+  async revokeAdminSession(user: PlatformAdminIdentity, id: string) {
+    const session = await this.prisma.platformAdminSession.findUnique({
+      where: { id },
+      select: { id: true, revokedAt: true, user: { select: { id: true, email: true, roles: { select: { role: { select: { code: true } } } } } } },
+    });
+    if (!session) throw new NotFoundException('Sessão não encontrada.');
+    const targetIsOwner = session.user.roles.some((link) => link.role.code === 'PLATFORM_OWNER');
+    if (targetIsOwner && session.user.id !== user.sub && !user.permissions.includes('platform.*')) {
+      throw new ForbiddenException('Somente um Platform Owner encerra a sessão de outro Platform Owner.');
+    }
+    if (!session.revokedAt) await this.prisma.platformAdminSession.update({ where: { id }, data: { revokedAt: new Date() }, select: { id: true } });
+    await this.audit.record({
+      user,
+      action: 'INTERNAL_SESSION_REVOKE',
+      permissionKey: 'platform.internal_users.manage',
+      targetType: 'PlatformAdminSession',
+      targetId: id,
+      targetLabel: session.user.email,
+    });
+    return { ok: true, current: id === user.sessionId };
+  }
+
+  async listSupportSessions() {
+    const sessions = await this.prisma.platformSupportSession.findMany({ orderBy: { createdAt: 'desc' }, take: 100 });
+    const companies = await this.prisma.company.findMany({
+      where: { id: { in: Array.from(new Set(sessions.map((session) => session.companyId))) } },
+      select: { id: true, name: true, tradeName: true },
+    });
+    const names = new Map(companies.map((company) => [company.id, company.tradeName || company.name]));
+    const now = Date.now();
+    return sessions.map((session) => ({
+      ...session,
+      companyName: names.get(session.companyId) ?? 'Empresa removida',
+      state: session.endedAt ? 'ENDED' : session.expiresAt.getTime() <= now ? 'EXPIRED' : 'ACTIVE',
+    }));
+  }
+
+  async listAccessLogs(params: { result?: string; q?: string; take?: number; skip?: number }) {
+    const where: Prisma.PlatformAccessLogWhereInput = {};
+    if (params.result) where.result = params.result;
+    if (params.q) {
+      where.OR = [
+        { userEmail: { contains: params.q, mode: 'insensitive' } },
+        { ip: { contains: params.q } },
+        { message: { contains: params.q, mode: 'insensitive' } },
+        { path: { contains: params.q, mode: 'insensitive' } },
+      ];
+    }
+    const take = params.take ?? 50;
+    const skip = params.skip ?? 0;
+    const [rows, total] = await Promise.all([
+      this.prisma.platformAccessLog.findMany({ where, orderBy: { createdAt: 'desc' }, take, skip }),
+      this.prisma.platformAccessLog.count({ where }),
+    ]);
+    return { rows, total, take, skip };
   }
 
   async startSupportSession(
@@ -934,13 +1147,60 @@ export class PlatformAdminService {
     return updated;
   }
 
+  /** Saúde do sistema com dados reais do processo, do PostgreSQL e das migrations do Prisma. */
   async database() {
-    const health = await this.databaseHealth();
-    const [backups, migrations] = await Promise.all([
-      this.prisma.platformBackup.findMany({ orderBy: { createdAt: 'desc' }, take: 20 }),
-      this.prisma.platformMigrationRecord.findMany({ orderBy: { createdAt: 'desc' }, take: 50 }),
+    const [health, migrations] = await Promise.all([this.systemHealth(), this.recentMigrations(15)]);
+    return { health, migrations };
+  }
+
+  private async recentMigrations(limit: number) {
+    const rows = await this.prisma.$queryRaw<Array<{ name: string; finishedAt: Date | null; startedAt: Date; rolledBackAt: Date | null; steps: number; failed: boolean }>>`
+      SELECT migration_name AS name,
+             finished_at AS "finishedAt",
+             started_at AS "startedAt",
+             rolled_back_at AS "rolledBackAt",
+             applied_steps_count AS steps,
+             (finished_at IS NULL AND rolled_back_at IS NULL) AS failed
+      FROM _prisma_migrations
+      ORDER BY started_at DESC
+      LIMIT ${limit}
+    `.catch(() => []);
+    return rows.map((row) => ({ ...row, steps: Number(row.steps ?? 0) }));
+  }
+
+  private async migrationStatus() {
+    const rows = await this.prisma.$queryRaw<Array<{ applied: number; failed: number; lastName: string | null; lastAt: Date | null }>>`
+      SELECT COUNT(*) FILTER (WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL)::int AS applied,
+             COUNT(*) FILTER (WHERE finished_at IS NULL AND rolled_back_at IS NULL)::int AS failed,
+             (SELECT migration_name FROM _prisma_migrations WHERE finished_at IS NOT NULL ORDER BY finished_at DESC LIMIT 1) AS "lastName",
+             MAX(finished_at) AS "lastAt"
+      FROM _prisma_migrations
+    `.catch(() => null);
+    const row = rows?.[0];
+    return row ? { applied: Number(row.applied), failed: Number(row.failed), lastName: row.lastName, lastAt: row.lastAt } : null;
+  }
+
+  private async systemHealth() {
+    const [db, sizeRows, connectionRows, migrations] = await Promise.all([
+      this.databaseHealth(),
+      this.prisma.$queryRaw<Array<{ bytes: bigint }>>`SELECT pg_database_size(current_database())::bigint AS bytes`.catch(() => null),
+      this.prisma.$queryRaw<Array<{ count: number }>>`SELECT COUNT(*)::int AS count FROM pg_stat_activity WHERE datname = current_database()`.catch(() => null),
+      this.migrationStatus(),
     ]);
-    return { health, backups, migrations };
+    const memory = process.memoryUsage();
+    const uptimeSeconds = Math.round(process.uptime());
+    return {
+      ...db,
+      version: process.env.APP_VERSION ?? process.env.npm_package_version ?? null,
+      nodeVersion: process.version,
+      uptimeSeconds,
+      startedAt: new Date(Date.now() - uptimeSeconds * 1000).toISOString(),
+      memoryRssBytes: memory.rss,
+      heapUsedBytes: memory.heapUsed,
+      databaseSizeBytes: sizeRows?.[0] ? Number(sizeRows[0].bytes) : null,
+      connections: connectionRows?.[0] ? Number(connectionRows[0].count) : null,
+      migrations,
+    };
   }
 
   async featureFlags() {
@@ -1302,12 +1562,12 @@ Equipe Gestão 360
     }
     // "Módulos" = abas de NEGÓCIO efetivamente liberadas (plano + exceções),
     // a mesma régua da Matriz de Módulos — não a contagem granular crua.
-    const businessTabs = BUSINESS_MODULES.filter((bm) => !bm.core);
+    const businessTabs = activeBusinessModules().filter((bm) => !bm.core);
     const enabledTabs = (companyId: string, planCode: string) => {
       const statuses = statusByCompany.get(companyId);
       const planSet = includedByPlan.get(planCode);
       const inPlan = (moduleCode: string) => planSet?.has(moduleCode) ?? expandPlanModules(planCode).includes(moduleCode);
-      return businessTabs.filter((bm) => bm.members.every((member) => isModuleEffectivelyActive(statuses?.get(member), inPlan(member)))).length;
+      return businessTabs.filter((bm) => activeMembers(bm.members).every((member) => isModuleEffectivelyActive(statuses?.get(member), inPlan(member)))).length;
     };
     return companies.map((company) => {
       const profile = profileMap.get(company.id) ?? null;
@@ -1441,43 +1701,67 @@ Equipe Gestão 360
     };
   }
 
-  private async companiesByPlan() {
-    const rows = await this.prisma.platformCompanyProfile.groupBy({ by: ['planCode'], _count: { _all: true }, orderBy: { planCode: 'asc' } });
-    return rows.map((row) => ({ planCode: row.planCode ?? 'SEM_PLANO', companies: row._count._all }));
+  private async companiesByPlan(liveIds: string[]) {
+    const [rows, plans] = await Promise.all([
+      this.prisma.platformCompanyProfile.groupBy({
+        by: ['planCode'],
+        where: { companyId: { in: liveIds } },
+        _count: { _all: true },
+        orderBy: { planCode: 'asc' },
+      }),
+      this.prisma.platformPlan.findMany({ where: { deletedAt: null }, select: { code: true, name: true, monthlyPriceCents: true } }),
+    ]);
+    const planByCode = new Map(plans.map((plan) => [plan.code, plan]));
+    return rows
+      .map((row) => ({
+        planCode: row.planCode ?? 'SEM_PLANO',
+        planName: row.planCode ? planByCode.get(row.planCode)?.name ?? row.planCode : 'Sem plano',
+        companies: row._count._all,
+        monthlyPriceCents: row.planCode ? planByCode.get(row.planCode)?.monthlyPriceCents ?? 0 : 0,
+      }))
+      .sort((a, b) => b.companies - a.companies || a.planName.localeCompare(b.planName, 'pt-BR'));
   }
 
-  private async adminAlerts(now: Date) {
-    const nextThirty = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
-    const [contracts, blockedModules, failedBackups, disconnectedIntegrations, pendingMigrations, suspiciousLogins, noAdmin] = await Promise.all([
-      this.prisma.platformCompanyProfile.count({ where: { contractEndsAt: { gte: now, lte: nextThirty } } }),
-      this.prisma.platformCompanyModule.count({ where: { status: { in: BLOCKED_MODULE_STATUSES } } }),
-      this.prisma.platformBackup.count({ where: { status: { in: ['FAILED', 'ERROR'] } } }),
-      this.prisma.platformIntegrationConfig.count({ where: { status: { in: ['ERROR', 'DISCONNECTED', 'FAILING'] } } }),
-      this.prisma.platformMigrationRecord.count({ where: { status: 'PENDING' } }),
-      this.prisma.platformAccessLog.count({ where: { result: 'DENIED', createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) } } }),
-      this.companiesWithoutAdmin(),
+  /**
+   * Pendências que pedem ação no portal. A tela mostra só as que têm contagem;
+   * cada código abre a seção correspondente.
+   */
+  private async adminAlerts(now: Date, liveIds: string[]) {
+    const nextThirty = new Date(now.getTime() + 30 * DAY_MS);
+    const [contracts, exceptionCompanies, suspiciousLogins, noAdmin, suspended, migrations, inbox] = await Promise.all([
+      this.prisma.platformCompanyProfile.count({ where: { companyId: { in: liveIds }, contractEndsAt: { gte: now, lte: nextThirty } } }),
+      this.prisma.platformCompanyModule.findMany({
+        where: { companyId: { in: liveIds }, status: { in: BLOCKED_MODULE_STATUSES } },
+        distinct: ['companyId'],
+        select: { companyId: true },
+      }),
+      this.prisma.platformAccessLog.count({ where: { result: 'DENIED', createdAt: { gte: new Date(now.getTime() - DAY_MS) } } }),
+      this.companiesWithoutAdmin(liveIds),
+      this.prisma.company.count({ where: { deletedAt: null, status: CompanyStatus.SUSPENDED } }),
+      this.migrationStatus(),
+      this.inboxSummary(),
     ]);
     return [
-      { code: 'contracts.expiring', label: 'Contratos próximos do vencimento', count: contracts },
-      { code: 'modules.blocked', label: 'Empresas com módulos bloqueados', count: blockedModules },
-      { code: 'backups.failed', label: 'Backups com falha', count: failedBackups },
-      { code: 'integrations.disconnected', label: 'Integrações desconectadas', count: disconnectedIntegrations },
-      { code: 'migrations.pending', label: 'Migrações pendentes', count: pendingMigrations },
-      { code: 'security.denied', label: 'Tentativas suspeitas de acesso', count: suspiciousLogins },
-      { code: 'companies.no_admin', label: 'Empresas sem administrador principal', count: noAdmin },
+      { code: 'inbox.unread', label: 'Mensagens do site não lidas', count: inbox.unreadContacts },
+      { code: 'tickets.open', label: 'Chamados de suporte em aberto', count: inbox.openTickets },
+      { code: 'contracts.expiring', label: 'Contratos vencendo em 30 dias', count: contracts },
+      { code: 'companies.no_admin', label: 'Empresas sem administrador ativo', count: noAdmin },
+      { code: 'companies.suspended', label: 'Empresas suspensas', count: suspended },
+      { code: 'modules.exceptions', label: 'Empresas com abas bloqueadas por exceção', count: exceptionCompanies.length },
+      { code: 'security.denied', label: 'Acessos negados ao Portal Admin (24 h)', count: suspiciousLogins },
+      { code: 'migrations.failed', label: 'Migrations com falha', count: migrations?.failed ?? 0 },
     ];
   }
 
-  private async companiesWithoutAdmin() {
-    const companies = await this.prisma.company.findMany({ where: { deletedAt: null }, select: { id: true } });
-    if (companies.length === 0) return 0;
+  private async companiesWithoutAdmin(liveIds: string[]) {
+    if (liveIds.length === 0) return 0;
     const withAdmin = await this.prisma.user.groupBy({
       by: ['companyId'],
-      where: { role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN'] }, deletedAt: null, active: true },
+      where: { companyId: { in: liveIds }, role: { in: ['SUPER_ADMIN', 'COMPANY_ADMIN'] }, deletedAt: null, active: true },
       _count: { _all: true },
     });
     const ids = new Set(withAdmin.map((item) => item.companyId));
-    return companies.filter((company) => !ids.has(company.id)).length;
+    return liveIds.filter((id) => !ids.has(id)).length;
   }
 
   private async databaseHealth() {
@@ -1488,15 +1772,12 @@ Equipe Gestão 360
         FROM information_schema.tables
         WHERE table_schema = 'public'
       `;
-      const migrationCount = await this.prisma.platformMigrationRecord.count().catch(() => 0);
       return {
         status: 'ONLINE',
         provider: 'PostgreSQL',
         environment: process.env.NODE_ENV ?? 'development',
         tables: Number(tableRows[0]?.count ?? 0),
-        migrationsTracked: migrationCount,
         responseMs: Date.now() - started,
-        credentials: 'masked',
       };
     } catch (err) {
       return {
@@ -1504,10 +1785,8 @@ Equipe Gestão 360
         provider: 'PostgreSQL',
         environment: process.env.NODE_ENV ?? 'development',
         tables: 0,
-        migrationsTracked: 0,
         responseMs: Date.now() - started,
-        message: (err as Error).message,
-        credentials: 'masked',
+        message: (err as Error).message.split('\n')[0]?.slice(0, 200),
       };
     }
   }
@@ -1519,7 +1798,15 @@ Equipe Gestão 360
     await this.ensureEnvironments();
   }
 
-  private async ensureModuleCatalog() {
+  private ensureModuleCatalog() {
+    this.moduleCatalogReady ??= this.syncModuleCatalog().catch((err) => {
+      this.moduleCatalogReady = null;
+      throw err;
+    });
+    return this.moduleCatalogReady;
+  }
+
+  private async syncModuleCatalog() {
     for (const module of PLATFORM_MODULES) {
       const data = {
         name: module.name,
@@ -1574,7 +1861,15 @@ Equipe Gestão 360
     }
   }
 
-  private async ensurePlans() {
+  private ensurePlans() {
+    this.plansReady ??= this.syncDefaultPlans().catch((err) => {
+      this.plansReady = null;
+      throw err;
+    });
+    return this.plansReady;
+  }
+
+  private async syncDefaultPlans() {
     for (const plan of PLATFORM_PLANS) {
       const created = await this.prisma.platformPlan.upsert({
         where: { code: plan.code },
@@ -1624,20 +1919,35 @@ Equipe Gestão 360
     ]);
   }
 
-  private async ensureEnvironments() {
+  private ensureEnvironments() {
+    this.environmentsReady ??= this.syncEnvironments().catch((err) => {
+      this.environmentsReady = null;
+      throw err;
+    });
+    return this.environmentsReady;
+  }
+
+  private async syncEnvironments() {
     const envs = [
       { code: 'development', name: 'Desenvolvimento' },
       { code: 'staging', name: 'Homologação' },
       { code: 'production', name: 'Produção' },
     ];
+    const version = process.env.APP_VERSION ?? process.env.npm_package_version ?? null;
     for (const env of envs) {
       await this.prisma.platformEnvironment.upsert({
         where: { code: env.code },
-        create: { ...env, currentVersion: process.env.npm_package_version ?? '0.1.0' },
-        update: {},
+        create: { ...env, currentVersion: version },
+        // A versão de produção acompanha o que está rodando (APP_VERSION do deploy).
+        update: env.code === 'production' && process.env.NODE_ENV === 'production' && version ? { currentVersion: version } : {},
       });
     }
   }
+}
+
+/** Membros da aba ainda ativos no escopo do produto. */
+function activeMembers(members: string[]) {
+  return members.filter(isProductModuleActive);
 }
 
 function toDate(value: unknown): Date | null {

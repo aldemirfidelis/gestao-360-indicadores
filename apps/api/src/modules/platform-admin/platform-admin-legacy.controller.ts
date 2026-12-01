@@ -44,14 +44,18 @@ import { CurrentPlatformAdmin } from './decorators/current-platform-admin.decora
 import { PlatformAdminIdentity } from './platform-admin.types';
 
 function asAuthPayload(user: PlatformAdminIdentity, companyId = ''): AuthPayload {
-  return {
+  // `platformAdmin` avisa a auditoria de domínio que o autor não é usuário da
+  // empresa (gravar sem o vínculo e guardar quem foi).
+  const payload: AuthPayload & { platformAdmin: true } = {
     sub: user.sub,
     email: user.email,
     name: user.name,
     role: UserRoleEnum.SUPER_ADMIN,
     companyId,
     homeCompanyId: companyId,
+    platformAdmin: true,
   };
+  return payload;
 }
 
 function requestMeta(req: Request) {
@@ -77,6 +81,30 @@ async function resolveCompanyId(prisma: PrismaService, req?: Request, preferredC
 async function asScopedAuth(prisma: PrismaService, user: PlatformAdminIdentity, req?: Request, preferredCompanyId?: string | null) {
   return asAuthPayload(user, await resolveCompanyId(prisma, req, preferredCompanyId));
 }
+
+/**
+ * Gravações não podem cair na "primeira empresa" quando o contexto se perde:
+ * exigem a empresa selecionada no Portal Admin (cabeçalho) ou um id explícito.
+ */
+async function resolveStrictCompanyId(prisma: PrismaService, req?: Request, preferredCompanyId?: string | null) {
+  const requested = preferredCompanyId || requestedCompanyId(req);
+  if (!requested) throw new BadRequestException('Selecione uma empresa no Portal Admin antes de alterar dados.');
+  const found = await prisma.company.findFirst({ where: { id: String(requested), deletedAt: null }, select: { id: true } });
+  if (!found) throw new BadRequestException('Empresa selecionada não encontrada.');
+  return found.id;
+}
+
+async function asStrictScopedAuth(prisma: PrismaService, user: PlatformAdminIdentity, req?: Request, preferredCompanyId?: string | null) {
+  return asAuthPayload(user, await resolveStrictCompanyId(prisma, req, preferredCompanyId));
+}
+
+const COMPANY_READ = 'platform.companies.view';
+const COMPANY_WRITE = 'platform.companies.edit';
+const USERS_READ = 'platform.users.view';
+const USERS_WRITE = 'platform.users.manage';
+const INTEGRATIONS = 'platform.integrations.manage';
+const PORTAL_READ = 'platform.modules.view';
+const PORTAL_WRITE = 'platform.portal.manage';
 
 async function asRequiredDatabaseAuth(prisma: PrismaService, user: PlatformAdminIdentity, req: Request) {
   const companyId = requestedCompanyId(req);
@@ -126,7 +154,7 @@ function csvAuditValue(value: string) {
 
 @Public()
 @Controller('platform-admin/admin')
-@PlatformAdminRequired()
+@PlatformAdminRequired(COMPANY_READ)
 export class PlatformAdminLegacySettingsController {
   constructor(
     private readonly admin: AdminService,
@@ -144,98 +172,119 @@ export class PlatformAdminLegacySettingsController {
   }
 
   @Post('companies')
+  @PlatformAdminRequired('platform.companies.create')
   async createCompany(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
     return this.admin.createCompany(await this.auth(user, req, body?.companyId), body);
   }
 
   @Patch('companies/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateCompany(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.admin.updateCompany(await this.auth(user, req, id), id, body);
+    return this.admin.updateCompany(await this.strictAuth(user, req, id), id, body);
   }
 
   @Delete('companies/:id')
+  @PlatformAdminRequired('platform.companies.suspend')
   async removeCompany(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.admin.removeCompany(await this.auth(user, req, id), id);
+    return this.admin.removeCompany(await this.strictAuth(user, req, id), id);
   }
 
   @Post('branches')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createBranch(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.admin.createBranch(await this.auth(user, req, body?.companyId), body);
+    return this.admin.createBranch(await this.strictAuth(user, req, body?.companyId), body);
   }
 
   @Patch('branches/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateBranch(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.admin.updateBranch(await this.auth(user, req), id, body);
+    return this.admin.updateBranch(await this.strictAuth(user, req), id, body);
   }
 
   @Delete('branches/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeBranch(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.admin.removeBranch(await this.auth(user, req), id);
+    return this.admin.removeBranch(await this.strictAuth(user, req), id);
   }
 
   @Post('parameters/categories')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createCategory(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.admin.createCategory(await this.auth(user, req), body);
+    return this.admin.createCategory(await this.strictAuth(user, req), body);
   }
 
   @Patch('parameters/categories/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateCategory(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.admin.updateCategory(await this.auth(user, req), id, body);
+    return this.admin.updateCategory(await this.strictAuth(user, req), id, body);
   }
 
   @Delete('parameters/categories/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeCategory(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.admin.removeCategory(await this.auth(user, req), id);
+    return this.admin.removeCategory(await this.strictAuth(user, req), id);
   }
 
   @Post('parameters/items')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createItem(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.admin.createItem(await this.auth(user, req), body);
+    return this.admin.createItem(await this.strictAuth(user, req), body);
   }
 
   @Patch('parameters/items/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateItem(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.admin.updateItem(await this.auth(user, req), id, body);
+    return this.admin.updateItem(await this.strictAuth(user, req), id, body);
   }
 
   @Delete('parameters/items/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeItem(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.admin.removeItem(await this.auth(user, req), id);
+    return this.admin.removeItem(await this.strictAuth(user, req), id);
   }
 
   @Post('security/profiles')
+  @PlatformAdminRequired(USERS_WRITE)
   async createProfile(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.admin.createProfile(await this.auth(user, req, body?.companyId), body);
+    return this.admin.createProfile(await this.strictAuth(user, req, body?.companyId), body);
   }
 
   @Patch('security/profiles/:id')
+  @PlatformAdminRequired(USERS_WRITE)
   async updateProfile(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.admin.updateProfile(await this.auth(user, req), id, body);
+    return this.admin.updateProfile(await this.strictAuth(user, req), id, body);
   }
 
   @Patch('security/profiles/:id/permissions')
+  @PlatformAdminRequired(USERS_WRITE)
   async setProfilePermissions(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: { permissionKeys: string[] }) {
-    return this.admin.setProfilePermissions(await this.auth(user, req), id, body?.permissionKeys ?? []);
+    return this.admin.setProfilePermissions(await this.strictAuth(user, req), id, body?.permissionKeys ?? []);
   }
 
   @Delete('security/profiles/:id')
+  @PlatformAdminRequired(USERS_WRITE)
   async removeProfile(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.admin.removeProfile(await this.auth(user, req), id);
+    return this.admin.removeProfile(await this.strictAuth(user, req), id);
   }
 
   @Put('system/settings')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async upsertSetting(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.admin.upsertSetting(await this.auth(user, req, body?.companyId), body);
+    return this.admin.upsertSetting(await this.strictAuth(user, req, body?.companyId), body);
   }
 
   private auth(user: PlatformAdminIdentity, req?: Request, preferredCompanyId?: string | null) {
     return asScopedAuth(this.prisma, user, req, preferredCompanyId);
   }
+
+  private strictAuth(user: PlatformAdminIdentity, req?: Request, preferredCompanyId?: string | null) {
+    return asStrictScopedAuth(this.prisma, user, req, preferredCompanyId);
+  }
 }
 
 @Public()
 @Controller('platform-admin/access')
-@PlatformAdminRequired()
+@PlatformAdminRequired(USERS_READ)
 export class PlatformAdminLegacyAccessController {
   constructor(
     private readonly access: AccessAdminService,
@@ -258,20 +307,23 @@ export class PlatformAdminLegacyAccessController {
   }
 
   @Post('users/:userId/areas')
+  @PlatformAdminRequired(USERS_WRITE)
   async addAssignment(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('userId') userId: string, @Body() body: any) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.addAssignment(auth, auth.companyId, userId, body);
   }
 
   @Delete('users/:userId/areas/:orgNodeId')
+  @PlatformAdminRequired(USERS_WRITE)
   async removeAssignment(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('userId') userId: string, @Param('orgNodeId') orgNodeId: string) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.removeAssignment(auth, auth.companyId, userId, orgNodeId);
   }
 
   @Patch('users/:userId/primary-area')
+  @PlatformAdminRequired(USERS_WRITE)
   async setPrimaryArea(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('userId') userId: string, @Body() body: { orgNodeId: string }) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.setPrimaryArea(auth, auth.companyId, userId, body?.orgNodeId);
   }
 
@@ -281,14 +333,16 @@ export class PlatformAdminLegacyAccessController {
   }
 
   @Post('matrix')
+  @PlatformAdminRequired(USERS_WRITE)
   async upsertRule(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.upsertRule(auth, auth.companyId, body);
   }
 
   @Delete('matrix/:id')
+  @PlatformAdminRequired(USERS_WRITE)
   async removeRule(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.removeRule(auth, auth.companyId, id);
   }
 
@@ -298,26 +352,29 @@ export class PlatformAdminLegacyAccessController {
   }
 
   @Post('exceptions')
+  @PlatformAdminRequired(USERS_WRITE)
   async createException(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.createException(auth, auth.companyId, body);
   }
 
   @Delete('exceptions/:id')
+  @PlatformAdminRequired(USERS_WRITE)
   async removeException(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    const auth = await asScopedAuth(this.prisma, user, req);
+    const auth = await asStrictScopedAuth(this.prisma, user, req);
     return this.access.removeException(auth, auth.companyId, id);
   }
 
   @Get('simulate/:userId')
-  simulate(@Param('userId') userId: string) {
-    return this.access.simulate(userId);
+  async simulate(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('userId') userId: string) {
+    // Simula só usuários da empresa selecionada, como no sistema da empresa.
+    return this.access.simulate(userId, await asStrictScopedAuth(this.prisma, user, req));
   }
 }
 
 @Public()
 @Controller('platform-admin/orgnodes')
-@PlatformAdminRequired()
+@PlatformAdminRequired(COMPANY_READ)
 export class PlatformAdminLegacyOrgNodesController {
   constructor(
     private readonly orgNodes: OrgNodesService,
@@ -335,24 +392,28 @@ export class PlatformAdminLegacyOrgNodesController {
   }
 
   @Post()
+  @PlatformAdminRequired(COMPANY_WRITE)
   async create(@Req() req: Request, @Body() body: any) {
-    const companyId = await resolveCompanyId(this.prisma, req, body?.companyId);
+    const companyId = await resolveStrictCompanyId(this.prisma, req, body?.companyId);
     return this.orgNodes.create(body, companyId);
   }
 
   @Patch(':id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async update(@Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.orgNodes.update(id, body, await resolveCompanyId(this.prisma, req));
+    return this.orgNodes.update(id, body, await resolveStrictCompanyId(this.prisma, req));
   }
 
   @Patch(':id/move')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async move(@Req() req: Request, @Param('id') id: string, @Body() body: { parentId?: string | null }) {
-    return this.orgNodes.move(id, await resolveCompanyId(this.prisma, req), body?.parentId ?? null);
+    return this.orgNodes.move(id, await resolveStrictCompanyId(this.prisma, req), body?.parentId ?? null);
   }
 
   @Delete(':id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async remove(@Req() req: Request, @Param('id') id: string) {
-    return this.orgNodes.remove(id, await resolveCompanyId(this.prisma, req));
+    return this.orgNodes.remove(id, await resolveStrictCompanyId(this.prisma, req));
   }
 }
 
@@ -414,7 +475,7 @@ export class PlatformAdminLegacyCompanyAuditController {
 
 @Public()
 @Controller('platform-admin/integrations/external')
-@PlatformAdminRequired()
+@PlatformAdminRequired(INTEGRATIONS)
 export class PlatformAdminLegacyExternalIntegrationsController {
   constructor(
     private readonly integrations: ExternalIntegrationService,
@@ -428,12 +489,12 @@ export class PlatformAdminLegacyExternalIntegrationsController {
 
   @Post('keys')
   async createApiKey(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.integrations.createApiKey(await asScopedAuth(this.prisma, user, req), body);
+    return this.integrations.createApiKey(await asStrictScopedAuth(this.prisma, user, req), body);
   }
 
   @Delete('keys/:id')
   async revokeApiKey(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.integrations.revokeApiKey(await asScopedAuth(this.prisma, user, req), id);
+    return this.integrations.revokeApiKey(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Get()
@@ -443,7 +504,7 @@ export class PlatformAdminLegacyExternalIntegrationsController {
 
   @Post()
   async create(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: any) {
-    return this.integrations.createConnector(await asScopedAuth(this.prisma, user, req), body);
+    return this.integrations.createConnector(await asStrictScopedAuth(this.prisma, user, req), body);
   }
 
   @Get(':id')
@@ -453,22 +514,22 @@ export class PlatformAdminLegacyExternalIntegrationsController {
 
   @Patch(':id')
   async update(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: any) {
-    return this.integrations.updateConnector(await asScopedAuth(this.prisma, user, req), id, body);
+    return this.integrations.updateConnector(await asStrictScopedAuth(this.prisma, user, req), id, body);
   }
 
   @Delete(':id')
   async remove(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.integrations.removeConnector(await asScopedAuth(this.prisma, user, req), id);
+    return this.integrations.removeConnector(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Post(':id/test')
   async test(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.integrations.testConnector(await asScopedAuth(this.prisma, user, req), id);
+    return this.integrations.testConnector(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Post(':id/run')
   async run(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: { operation: string }) {
-    return this.integrations.runConnector(await asScopedAuth(this.prisma, user, req), id, body?.operation);
+    return this.integrations.runConnector(await asStrictScopedAuth(this.prisma, user, req), id, body?.operation);
   }
 
   @Get(':id/logs')
@@ -479,7 +540,7 @@ export class PlatformAdminLegacyExternalIntegrationsController {
 
 @Public()
 @Controller('platform-admin/prize/eligible')
-@PlatformAdminRequired()
+@PlatformAdminRequired(INTEGRATIONS)
 export class PlatformAdminLegacyPrizeEligibleController {
   constructor(
     private readonly prisma: PrismaService,
@@ -499,22 +560,22 @@ export class PlatformAdminLegacyPrizeEligibleController {
 
   @Post('connectors')
   async createConnector(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: UpsertConnectorDto) {
-    return this.connectors.upsert(await asScopedAuth(this.prisma, user, req), null, body);
+    return this.connectors.upsert(await asStrictScopedAuth(this.prisma, user, req), null, body);
   }
 
   @Patch('connectors/:id')
   async updateConnector(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: UpsertConnectorDto) {
-    return this.connectors.upsert(await asScopedAuth(this.prisma, user, req), id, body);
+    return this.connectors.upsert(await asStrictScopedAuth(this.prisma, user, req), id, body);
   }
 
   @Delete('connectors/:id')
   async removeConnector(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.connectors.remove(await asScopedAuth(this.prisma, user, req), id);
+    return this.connectors.remove(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Post('connectors/:id/test')
   async testConnector(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.connectors.test(await asScopedAuth(this.prisma, user, req), id);
+    return this.connectors.test(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Get('jobs')
@@ -525,7 +586,7 @@ export class PlatformAdminLegacyPrizeEligibleController {
 
 @Public()
 @Controller('platform-admin/lgpd')
-@PlatformAdminRequired()
+@PlatformAdminRequired(COMPANY_READ)
 export class PlatformAdminLegacyLgpdController {
   constructor(
     private readonly lgpd: LgpdService,
@@ -543,18 +604,21 @@ export class PlatformAdminLegacyLgpdController {
   }
 
   @Post('processing-records')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createRecord(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() dto: UpsertProcessingRecordDto) {
-    return this.lgpd.createProcessingRecord(await asScopedAuth(this.prisma, user, req), dto);
+    return this.lgpd.createProcessingRecord(await asStrictScopedAuth(this.prisma, user, req), dto);
   }
 
   @Patch('processing-records/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateRecord(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() dto: UpsertProcessingRecordDto) {
-    return this.lgpd.updateProcessingRecord(await asScopedAuth(this.prisma, user, req), id, dto);
+    return this.lgpd.updateProcessingRecord(await asStrictScopedAuth(this.prisma, user, req), id, dto);
   }
 
   @Delete('processing-records/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeRecord(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.lgpd.removeProcessingRecord(await asScopedAuth(this.prisma, user, req), id);
+    return this.lgpd.removeProcessingRecord(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Get('subprocessors')
@@ -563,18 +627,21 @@ export class PlatformAdminLegacyLgpdController {
   }
 
   @Post('subprocessors')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createSubprocessor(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() dto: UpsertSubprocessorDto) {
-    return this.lgpd.createSubprocessor(await asScopedAuth(this.prisma, user, req), dto);
+    return this.lgpd.createSubprocessor(await asStrictScopedAuth(this.prisma, user, req), dto);
   }
 
   @Patch('subprocessors/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateSubprocessor(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() dto: UpsertSubprocessorDto) {
-    return this.lgpd.updateSubprocessor(await asScopedAuth(this.prisma, user, req), id, dto);
+    return this.lgpd.updateSubprocessor(await asStrictScopedAuth(this.prisma, user, req), id, dto);
   }
 
   @Delete('subprocessors/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeSubprocessor(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.lgpd.removeSubprocessor(await asScopedAuth(this.prisma, user, req), id);
+    return this.lgpd.removeSubprocessor(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 
   @Get('incidents')
@@ -583,24 +650,27 @@ export class PlatformAdminLegacyLgpdController {
   }
 
   @Post('incidents')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async createIncident(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() dto: UpsertDataIncidentDto) {
-    return this.lgpd.createIncident(await asScopedAuth(this.prisma, user, req), dto);
+    return this.lgpd.createIncident(await asStrictScopedAuth(this.prisma, user, req), dto);
   }
 
   @Patch('incidents/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async updateIncident(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() dto: UpsertDataIncidentDto) {
-    return this.lgpd.updateIncident(await asScopedAuth(this.prisma, user, req), id, dto);
+    return this.lgpd.updateIncident(await asStrictScopedAuth(this.prisma, user, req), id, dto);
   }
 
   @Delete('incidents/:id')
+  @PlatformAdminRequired(COMPANY_WRITE)
   async removeIncident(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string) {
-    return this.lgpd.removeIncident(await asScopedAuth(this.prisma, user, req), id);
+    return this.lgpd.removeIncident(await asStrictScopedAuth(this.prisma, user, req), id);
   }
 }
 
 @Public()
 @Controller('platform-admin/admin/help')
-@PlatformAdminRequired()
+@PlatformAdminRequired(PORTAL_READ)
 export class PlatformAdminLegacyHelpController {
   constructor(
     private readonly help: HelpService,
@@ -613,26 +683,31 @@ export class PlatformAdminLegacyHelpController {
   }
 
   @Post('categories')
+  @PlatformAdminRequired(PORTAL_WRITE)
   async upsertCategory(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: Record<string, unknown>) {
     return this.help.upsertCategory(body, await asScopedAuth(this.prisma, user, req));
   }
 
   @Put('categories/:id')
+  @PlatformAdminRequired(PORTAL_WRITE)
   async updateCategory(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.help.upsertCategory({ ...body, id }, await asScopedAuth(this.prisma, user, req));
   }
 
   @Post('articles')
+  @PlatformAdminRequired(PORTAL_WRITE)
   async upsertArticle(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Body() body: Record<string, unknown>) {
     return this.help.upsertArticle(body, await asScopedAuth(this.prisma, user, req));
   }
 
   @Put('articles/:id')
+  @PlatformAdminRequired(PORTAL_WRITE)
   async updateArticle(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: Record<string, unknown>) {
     return this.help.upsertArticle({ ...body, id }, await asScopedAuth(this.prisma, user, req));
   }
 
   @Post('articles/:id/status')
+  @PlatformAdminRequired(PORTAL_WRITE)
   async setStatus(@CurrentPlatformAdmin() user: PlatformAdminIdentity, @Req() req: Request, @Param('id') id: string, @Body() body: { status?: string }) {
     return this.help.setArticleStatus(id, body?.status ?? 'PUBLISHED', await asScopedAuth(this.prisma, user, req));
   }
@@ -942,9 +1017,14 @@ export class PlatformAdminLegacyDatabaseController {
   }
 }
 
+/**
+ * Central do Portal: leitura com o catálogo de módulos; qualquer alteração
+ * (módulos, páginas, menus, escopo, manutenção, avisos, snapshots) exige
+ * `platform.portal.manage`.
+ */
 @Public()
 @Controller('platform-admin/admin/portal')
-@PlatformAdminRequired()
+@PlatformAdminRequired(PORTAL_READ)
 export class PlatformAdminLegacyPortalController {
   constructor(
     private readonly overview: PortalOverviewService,
@@ -963,49 +1043,49 @@ export class PlatformAdminLegacyPortalController {
   ) {}
 
   @Get('overview') getOverview() { return this.overview.getOverview(); }
-  @Post('registry/sync') sync(@CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.sync(asAuthPayload(user)); }
+  @Post('registry/sync') @PlatformAdminRequired(PORTAL_WRITE) sync(@CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.sync(asAuthPayload(user)); }
   @Get('modules') listModules() { return this.registry.listModules(); }
-  @Put('modules/:code') updateModule(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updateModule(code, body ?? {}, asAuthPayload(user)); }
-  @Post('modules/:code/status') setModuleStatus(@Param('code') code: string, @Body() body: { status: string; confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, body?.status, { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
-  @Post('modules/:code/enable') enableModule(@Param('code') code: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'ACTIVE', {}, asAuthPayload(user)); }
-  @Post('modules/:code/disable') disableModule(@Param('code') code: string, @Body() body: { confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'INACTIVE', { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
-  @Post('modules/:code/maintenance') maintenanceModule(@Param('code') code: string, @Body() body: { confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'MAINTENANCE', { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
+  @Put('modules/:code') @PlatformAdminRequired(PORTAL_WRITE) updateModule(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updateModule(code, body ?? {}, asAuthPayload(user)); }
+  @Post('modules/:code/status') @PlatformAdminRequired(PORTAL_WRITE) setModuleStatus(@Param('code') code: string, @Body() body: { status: string; confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, body?.status, { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
+  @Post('modules/:code/enable') @PlatformAdminRequired(PORTAL_WRITE) enableModule(@Param('code') code: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'ACTIVE', {}, asAuthPayload(user)); }
+  @Post('modules/:code/disable') @PlatformAdminRequired(PORTAL_WRITE) disableModule(@Param('code') code: string, @Body() body: { confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'INACTIVE', { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
+  @Post('modules/:code/maintenance') @PlatformAdminRequired(PORTAL_WRITE) maintenanceModule(@Param('code') code: string, @Body() body: { confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setModuleStatus(code, 'MAINTENANCE', { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
   @Get('pages') listPages() { return this.registry.listPages(); }
-  @Post('pages/:code/status') setPageStatus(@Param('code') code: string, @Body() body: { status: string; confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setPageStatus(code, body?.status, { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
-  @Put('pages/:code') updatePage(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updatePage(code, body ?? {}, asAuthPayload(user)); }
+  @Post('pages/:code/status') @PlatformAdminRequired(PORTAL_WRITE) setPageStatus(@Param('code') code: string, @Body() body: { status: string; confirmationPhrase?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setPageStatus(code, body?.status, { confirmationPhrase: body?.confirmationPhrase, reason: body?.reason }, asAuthPayload(user)); }
+  @Put('pages/:code') @PlatformAdminRequired(PORTAL_WRITE) updatePage(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updatePage(code, body ?? {}, asAuthPayload(user)); }
   @Get('features') listFeatures() { return this.registry.listFeatures(); }
-  @Post('features/:code/status') setFeatureStatus(@Param('code') code: string, @Body() body: { status: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setFeatureStatus(code, body?.status, asAuthPayload(user)); }
-  @Put('features/:code') updateFeature(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updateFeature(code, body ?? {}, asAuthPayload(user)); }
+  @Post('features/:code/status') @PlatformAdminRequired(PORTAL_WRITE) setFeatureStatus(@Param('code') code: string, @Body() body: { status: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.setFeatureStatus(code, body?.status, asAuthPayload(user)); }
+  @Put('features/:code') @PlatformAdminRequired(PORTAL_WRITE) updateFeature(@Param('code') code: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.registry.updateFeature(code, body ?? {}, asAuthPayload(user)); }
   @Get('flags') listFlags() { return this.flags.list(); }
-  @Put('flags') upsertFlag(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.flags.upsert(body as Parameters<FeatureFlagService['upsert']>[0], asAuthPayload(user)); }
-  @Delete('flags/:key') deleteFlag(@Param('key') key: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.flags.remove(key, asAuthPayload(user)); }
+  @Put('flags') @PlatformAdminRequired(PORTAL_WRITE) upsertFlag(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.flags.upsert(body as Parameters<FeatureFlagService['upsert']>[0], asAuthPayload(user)); }
+  @Delete('flags/:key') @PlatformAdminRequired(PORTAL_WRITE) deleteFlag(@Param('key') key: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.flags.remove(key, asAuthPayload(user)); }
   @Get('audit') auditLogs(@Query('from') from?: string, @Query('to') to?: string, @Query('tab') tab?: string, @Query('action') action?: string, @Query('result') result?: string, @Query('q') q?: string, @Query('skip') skip?: string, @Query('take') take?: string) { return this.audit.list({ from, to, tab, action, result, q, skip: skip ? parseInt(skip, 10) : undefined, take: take ? parseInt(take, 10) : undefined }); }
   @Get('navigation') navList() { return this.navigation.list(); }
-  @Put('navigation') navUpsert(@Body() body: { itemKey: string; kind?: string; hidden?: boolean; order?: number | null; labelOverride?: string | null; iconOverride?: string | null; groupOverride?: string | null }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.upsert(body.itemKey, body, asAuthPayload(user)); }
-  @Post('navigation/reorder') navReorder(@Body() body: { items: { itemKey: string; order: number }[] }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.reorder(body?.items ?? [], asAuthPayload(user)); }
-  @Delete('navigation/:itemKey') navRemove(@Param('itemKey') key: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.remove(decodeURIComponent(key), asAuthPayload(user)); }
+  @Put('navigation') @PlatformAdminRequired(PORTAL_WRITE) navUpsert(@Body() body: { itemKey: string; kind?: string; hidden?: boolean; order?: number | null; labelOverride?: string | null; iconOverride?: string | null; groupOverride?: string | null }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.upsert(body.itemKey, body, asAuthPayload(user)); }
+  @Post('navigation/reorder') @PlatformAdminRequired(PORTAL_WRITE) navReorder(@Body() body: { items: { itemKey: string; order: number }[] }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.reorder(body?.items ?? [], asAuthPayload(user)); }
+  @Delete('navigation/:itemKey') @PlatformAdminRequired(PORTAL_WRITE) navRemove(@Param('itemKey') key: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.navigation.remove(decodeURIComponent(key), asAuthPayload(user)); }
   @Get('scope') scopeList(@Query('targetType') targetType?: string, @Query('targetCode') targetCode?: string) { return this.scope.list(targetType, targetCode); }
   @Get('scope/options') scopeOptions() { return this.scope.options(); }
-  @Post('scope') scopeCreate(@Body() body: { targetType: string; targetCode: string; scopeType: string; scopeId: string; effect?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.scope.create(body, asAuthPayload(user)); }
-  @Delete('scope/:id') scopeRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.scope.remove(id, asAuthPayload(user)); }
+  @Post('scope') @PlatformAdminRequired(PORTAL_WRITE) scopeCreate(@Body() body: { targetType: string; targetCode: string; scopeType: string; scopeId: string; effect?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.scope.create(body, asAuthPayload(user)); }
+  @Delete('scope/:id') @PlatformAdminRequired(PORTAL_WRITE) scopeRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.scope.remove(id, asAuthPayload(user)); }
   @Get('maintenance') maintList() { return this.maintenance.list(); }
-  @Post('maintenance') maintCreate(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.create(body, asAuthPayload(user)); }
-  @Put('maintenance/:id') maintUpdate(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.update(id, body, asAuthPayload(user)); }
-  @Delete('maintenance/:id') maintCancel(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.cancel(id, asAuthPayload(user)); }
+  @Post('maintenance') @PlatformAdminRequired(PORTAL_WRITE) maintCreate(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.create(body, asAuthPayload(user)); }
+  @Put('maintenance/:id') @PlatformAdminRequired(PORTAL_WRITE) maintUpdate(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.update(id, body, asAuthPayload(user)); }
+  @Delete('maintenance/:id') @PlatformAdminRequired(PORTAL_WRITE) maintCancel(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.maintenance.cancel(id, asAuthPayload(user)); }
   @Get('parameters') paramList() { return this.parameters.list(); }
-  @Put('parameters') paramSet(@Body() body: { key: string; value: string; valueType?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.parameters.set(body?.key, body?.value ?? '', body?.valueType ?? null, asAuthPayload(user)); }
+  @Put('parameters') @PlatformAdminRequired(PORTAL_WRITE) paramSet(@Body() body: { key: string; value: string; valueType?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.parameters.set(body?.key, body?.value ?? '', body?.valueType ?? null, asAuthPayload(user)); }
   @Get('integrations') intList() { return this.integrations.list(); }
-  @Post('integrations/:code/test') intTest(@Param('code') code: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.integrations.test(code, asAuthPayload(user)); }
-  @Post('integrations/:code/status') intStatus(@Param('code') code: string, @Body() body: { status: 'enabled' | 'disabled' }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.integrations.setStatus(code, body?.status === 'disabled' ? 'disabled' : 'enabled', asAuthPayload(user)); }
+  @Post('integrations/:code/test') @PlatformAdminRequired(PORTAL_WRITE) intTest(@Param('code') code: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.integrations.test(code, asAuthPayload(user)); }
+  @Post('integrations/:code/status') @PlatformAdminRequired(PORTAL_WRITE) intStatus(@Param('code') code: string, @Body() body: { status: 'enabled' | 'disabled' }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.integrations.setStatus(code, body?.status === 'disabled' ? 'disabled' : 'enabled', asAuthPayload(user)); }
   @Get('announcements') annList() { return this.announcements.list(); }
-  @Post('announcements') annCreate(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.create(body, asAuthPayload(user)); }
-  @Put('announcements/:id') annUpdate(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.update(id, body, asAuthPayload(user)); }
-  @Delete('announcements/:id') annRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.remove(id, asAuthPayload(user)); }
+  @Post('announcements') @PlatformAdminRequired(PORTAL_WRITE) annCreate(@Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.create(body, asAuthPayload(user)); }
+  @Put('announcements/:id') @PlatformAdminRequired(PORTAL_WRITE) annUpdate(@Param('id') id: string, @Body() body: Record<string, unknown>, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.update(id, body, asAuthPayload(user)); }
+  @Delete('announcements/:id') @PlatformAdminRequired(PORTAL_WRITE) annRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.announcements.remove(id, asAuthPayload(user)); }
   @Get('snapshots') snapList() { return this.snapshots.list(); }
-  @Post('snapshots') snapCreate(@Body() body: { label?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.create(body?.label ?? '', body?.reason ?? null, 'MANUAL', asAuthPayload(user)); }
+  @Post('snapshots') @PlatformAdminRequired(PORTAL_WRITE) snapCreate(@Body() body: { label?: string; reason?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.create(body?.label ?? '', body?.reason ?? null, 'MANUAL', asAuthPayload(user)); }
   @Get('snapshots/:id/diff') snapDiff(@Param('id') id: string) { return this.snapshots.diff(id); }
-  @Post('snapshots/:id/restore') snapRestore(@Param('id') id: string, @Body() body: { confirmationPhrase?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.restore(id, body?.confirmationPhrase, asAuthPayload(user)); }
-  @Delete('snapshots/:id') snapRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.remove(id, asAuthPayload(user)); }
+  @Post('snapshots/:id/restore') @PlatformAdminRequired(PORTAL_WRITE) snapRestore(@Param('id') id: string, @Body() body: { confirmationPhrase?: string }, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.restore(id, body?.confirmationPhrase, asAuthPayload(user)); }
+  @Delete('snapshots/:id') @PlatformAdminRequired(PORTAL_WRITE) snapRemove(@Param('id') id: string, @CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.snapshots.remove(id, asAuthPayload(user)); }
   @Get('diagnostics') diagGet(@CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.diagnostics.run(asAuthPayload(user)); }
   @Post('diagnostics/run') diagRun(@CurrentPlatformAdmin() user: PlatformAdminIdentity) { return this.diagnostics.run(asAuthPayload(user)); }
   @Get('permissions') perms() { return this.permissions.overview(); }

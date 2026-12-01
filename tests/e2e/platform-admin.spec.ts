@@ -9,15 +9,11 @@ test('Platform Admin faz login, seleciona empresa e lista usuarios', async ({ pa
   await page.getByRole('button', { name: 'Entrar' }).click();
 
   await page.waitForURL('**/platform-admin');
-  await expect(page.getByText('Portal Administrativo Global').first()).toBeVisible();
+  const sections = page.getByRole('navigation', { name: 'Seções do Admin Global' }).first();
+  await expect(sections).toBeVisible();
 
-  await page.getByRole('button', { name: 'Usuários' }).click();
-  await expect(page.getByRole('heading', { name: /Usu.rios da empresa/ })).toBeVisible();
-
-  const companySelect = page.locator('select').first();
-  await expect(companySelect).toBeVisible();
-  const selectedCompany = await companySelect.inputValue();
-  expect(selectedCompany).toBeTruthy();
+  await sections.getByRole('button', { name: 'Usuários e permissões' }).click();
+  await expect(page.getByRole('button', { name: /Trocar empresa \(atual: / })).toBeVisible();
 
   await expect(page.getByText('admin@demo.com')).toBeVisible();
 });

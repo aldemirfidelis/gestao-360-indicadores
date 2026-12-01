@@ -142,6 +142,7 @@ export class PlatformAdminAuthService {
       avatarUrl: string | null;
       status: string;
       mfaEnabled: boolean;
+      passwordResetRequired: boolean;
       lastLoginAt: Date | null;
       roles: Array<{
         role: {
@@ -166,6 +167,7 @@ export class PlatformAdminAuthService {
       avatarUrl: user.avatarUrl,
       status: user.status,
       mfaEnabled: user.mfaEnabled,
+      passwordResetRequired: user.passwordResetRequired,
       lastLoginAt: user.lastLoginAt,
       sessionId,
       roles,

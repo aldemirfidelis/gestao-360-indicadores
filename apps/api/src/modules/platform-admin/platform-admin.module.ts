@@ -31,6 +31,8 @@ import { PlatformAdminAuditService } from './services/platform-admin-audit.servi
 import { PlatformAdminService } from './services/platform-admin.service';
 import { PlatformAdminBootstrapService } from './services/platform-admin-bootstrap.service';
 import { PlatformEmailService } from './services/platform-email.service';
+import { PlatformAdminAccountService } from './services/platform-admin-account.service';
+import { PlatformAdminTeamService } from './services/platform-admin-team.service';
 
 @Module({
   imports: [
@@ -68,6 +70,8 @@ import { PlatformEmailService } from './services/platform-email.service';
     PlatformAdminService,
     PlatformAdminBootstrapService,
     PlatformEmailService,
+    PlatformAdminAccountService,
+    PlatformAdminTeamService,
   ],
   exports: [PlatformAdminService],
 })
