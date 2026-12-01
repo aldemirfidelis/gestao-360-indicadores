@@ -1980,3 +1980,91 @@ Projetos acima.
 - Logs protegidos em `/tmp/g360-review-release-461081be` na Vultr. O
   registro documental é posterior à versão servida. Os arquivos e o trecho
   anterior da memória da demonstração corporativa ficaram fora dos commits.
+
+## Gestão 360 1.0.0 e Conexão 360 (2026-11-30, publicado)
+
+- Consolidação dos vínculos da Visão 360, Central de Impactos, Meu Dia, busca
+  global e painel de área. Relatórios e Central de Impactos com entrada direta
+  no menu. Suspensão de Prêmio pelo catálogo de escopo ativo.
+- Migration `20261130120000_connected_360` preenche vínculos legados entre
+  desvio, tratativa e plano dentro da empresa. A resolução de impactos registra
+  autoria, data e observação. A simulação e a exportação respeitam as mesmas
+  permissões por módulo, área e documento usadas na consulta de vínculos.
+- Versão 1.0.0 nos manifestos do workspace. NestJS 11, Prisma 6, Zod 4,
+  Tailwind CSS 4, React Flow 12 e ESLint 9. O login exibe a versão definida
+  no build e o aviso de novidades é dispensável por navegador.
+- Vitest com 1.056 testes da API, 134 da web e 57 do shared aprovados.
+  Lint da API e da web sem erros. Builds nativos e checagem de tipos
+  aprovados. Auditoria npm da árvore de produção com 0 críticos, 0 altos,
+  7 moderados e 10 baixos. Lockfile conferido com instalação congelada.
+- Playwright com 24 cenários aprovados no Chromium sobre o build final da
+  web, com API simulada. A cobertura inclui as telas em 1.440 e 390 px, a
+  resolução de impactos, o aviso de novidades e o zoom do mapa estratégico.
+- PostgreSQL 17.10 descartável local com 160 migrations desde a base vazia
+  e 62 verificações com dados sintéticos. API compilada validada por HTTP,
+  incluindo autenticação, revogação, simulação, XLSX e WebDAV. GED preservou
+  bytes e a resolução simultânea registrou uma única entrada de auditoria.
+- A versão 1.0.0 permanece no checkout local. A aprovação da publicação e o
+  teste das imagens Linux antecedem a ativação na Vultr. A demonstração
+  corporativa tem alterações locais próprias e deve ficar fora desse commit.
+- Relatório da versão em [Revisão geral da 1.0.0](REVISAO_GERAL_V1.md).
+- Conferência independente pelo Claude Code em 2026-11-30 (21h), sobre o
+  mesmo checkout: shared 57, API 138 arquivos / 1.056 e web 134 testes
+  aprovados; `tsc` completo de web e API sem erros; lint sem erros (avisos
+  42 na web e 28 na API); Prisma 6 gera e valida; 160 migrations do zero e
+  62/62 verificações no PostgreSQL 17 descartável; auditoria de produção 0
+  críticos e 0 altos. Único ajuste: regra de `cursor: pointer` para botões no
+  `globals.css` (o preflight do Tailwind 4 usa o cursor padrão; 305 botões
+  avulsos perderiam a "mãozinha"). Sombras e bordas seguem o tema do projeto.
+- Pendências menores, sem bloqueio: Express em duas versões no lockfile (5.2.1
+  fixado pelo `@nestjs/platform-express` e 5.3.0 direto da API, só para os
+  parsers de corpo); aviso do Prisma sobre `package.json#prisma` (vale no
+  Prisma 7). Tailwind 4 exige Chrome/Edge 111+, Safari 16.4+ e Firefox 128+.
+
+## Publicação da 1.0.0 (2026-11-30, concluída)
+
+- Usuário autorizou ("pode publicar") nesta conversa. Commits `2c2e457`
+  (versão 1.0.0, 113 arquivos) e `8ff3e1a` (ajuste da migration), enviados a
+  `main`. Versão em produção `1.0.0+8ff3e1ae`. Demonstração corporativa e o
+  trecho dela nesta memória ficaram fora dos commits.
+- Ajuste da migration antes do deploy: simulação SOMENTE LEITURA em produção
+  mostrou que o recálculo de situação reescreveria 36 tratativas corretas
+  (21 + 5 "em andamento" virariam "atrasadas" só pela passagem do tempo e 10
+  "aguardando evidência" perderiam a nuance). O recálculo passou a atingir só
+  tratativas presas antes da fase de ações (o defeito que ele corrige). Com o
+  filtro, zero tratativas alteradas; ensaio do zero de novo com 62/62.
+- Produção já tinha as 282 tratativas ligadas aos desvios (0 sem vínculo),
+  nenhum plano de desvio sem tratativa, pendências de impacto e documentos
+  vazios. Na prática a migration só acrescentou as colunas de resolução e o
+  índice.
+- Backup protegido antes: `db-backups/pre-v1-20261130/g360-20261201-001634.dump`,
+  5.994.288 bytes, modo 600, catálogo com 4.216 itens e leitura integral pelo
+  pg_restore. SHA-256
+  `6978702c384d69f233cad178b55cf83016f540458bf32dee79357d60ff6fc998`.
+  `.env` anterior em `env.before` (modo 600). Retorno:
+  `g360-api:rollback-461081b-v1-20261130` e Web equivalente.
+- Imagens montadas antes com o portal no ar (API 163 s, web 171 s). Teste das
+  candidatas: web sem rede com 10 rotas 200, versão no login e CSS do Tailwind
+  4 com o cursor dos botões; API em rede interna isolada contra Postgres 17
+  em tmpfs, Node 22.23.5, 160 migrations do zero, saúde, 401 nas rotas novas,
+  Prêmio 404, colunas novas presentes e zero eventos de erro. Containers e
+  rede de teste removidos.
+- `make deploy` de 00:26:56Z a 00:27:40Z de 01/12 (21:26 a 21:27 de 30/11 em
+  São Paulo, 44 s). A API aplicou `20261130120000_connected_360` no boot: 160
+  migrations em dia, zero eventos de nível >= 50. API, web e Postgres
+  saudáveis; imagens em execução iguais a `latest` (ids diferentes do
+  pré-build pela atestação do Docker 29, como já registrado).
+- Retrato de dados antes/depois (transação READ ONLY) idêntico, exceto o
+  contador de migrations: mesmas situações e vínculos das tratativas e mesmos
+  hashes de desvios, indicadores, resultados, projetos, processos,
+  documentos e empresas.
+- Pela internet, 21/21: saúde, páginas, versão no login, `www` 301, 401 sem
+  sessão nas rotas novas, Prêmio 404. Sessão pública da demonstração
+  (`DEMO_PUBLIC` com `vision360:view` e `dashboard:view`): 84 indicadores,
+  Visão 360 de um indicador com desvios, tratativas, planos, reuniões e
+  reuniões mensais ligados, Visão 360 da área com 66 planos, 66 desvios, 16
+  objetivos e 25 OKRs, busca e Meu Dia 200, escrita 403, sessão encerrada.
+- Imagem da API cresceu de 1,15 GB para 1,39 GB (binários do Prisma 6 para
+  três alvos, embora o Alpine use só `linux-musl-openssl-3.0.x`, e
+  dependências novas). Sem impacto funcional; enxugar numa próxima rodada.
+- Logs desta publicação em `/tmp/g360-v1-release-20261130` na Vultr.

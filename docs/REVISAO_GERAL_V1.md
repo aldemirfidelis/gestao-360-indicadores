@@ -68,6 +68,10 @@ Os logs locais dos testes e builds estão em `test-results/g360-v1`.
 
 ## Publicação
 
-A versão 1.0.0 está no checkout local. O fluxo de publicação e a validação das
-imagens Linux seguem a [memória operacional](CODEX_MEMORIA_OPERACIONAL.md)
-após a aprovação da versão.
+Publicada em 30/11/2026 às 21:27 (São Paulo) como `1.0.0+8ff3e1ae`, após
+backup protegido, teste das imagens Linux isoladas e simulação somente
+leitura da migration em produção. A simulação levou a restringir o recálculo
+de situação às tratativas presas antes da fase de ações, e assim nenhum dado
+de negócio mudou. Conferência após a troca: 21/21 verificações públicas,
+inclusive pela sessão da demonstração. Registro completo na
+[memória operacional](CODEX_MEMORIA_OPERACIONAL.md).
