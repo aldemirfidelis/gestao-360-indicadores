@@ -52,7 +52,6 @@ import { MyDayModule } from './modules/my-day/my-day.module';
 import { TasksModule } from './modules/tasks/tasks.module';
 import { WorkItemEventsModule } from './modules/my-day/work-item-event-bus';
 import { LgpdModule } from './modules/lgpd/lgpd.module';
-import { PrizeModule } from './modules/prize/prize.module';
 import { MonthlyResultsModule } from './modules/monthly-results/monthly-results.module';
 import { StorageModule } from './storage/storage.module';
 import { PublicModule } from './modules/public/public.module';
@@ -110,7 +109,6 @@ import { CompanyAdminModule } from './modules/company-admin/company-admin.module
     MyDayModule,
     TasksModule,
     LgpdModule,
-    PrizeModule,
     MonthlyResultsModule,
     StorageModule,
     PublicModule,

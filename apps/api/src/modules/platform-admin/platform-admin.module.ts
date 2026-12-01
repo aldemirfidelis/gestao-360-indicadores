@@ -9,7 +9,6 @@ import { IntegrationsModule } from '../integrations/integrations.module';
 import { LgpdModule } from '../lgpd/lgpd.module';
 import { OrgNodesModule } from '../orgnodes/orgnodes.module';
 import { PortalAdminModule } from '../portal-admin/portal-admin.module';
-import { PrizeModule } from '../prize/prize.module';
 import { SiteAnalyticsModule } from '../site-analytics/site-analytics.module';
 import { UsersModule } from '../users/users.module';
 import { PlatformAdminController } from './platform-admin.controller';
@@ -45,7 +44,6 @@ import { PlatformEmailService } from './services/platform-email.service';
     LgpdModule,
     OrgNodesModule,
     PortalAdminModule,
-    PrizeModule,
     SiteAnalyticsModule,
     UsersModule,
   ],

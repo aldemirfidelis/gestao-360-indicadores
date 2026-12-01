@@ -1,7 +1,7 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Inject, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ResultsService } from '../results/results.service';
-import { PrizeEligibleService } from '../prize/prize-eligible.service';
+import type { PrizeEligibleService } from '../prize/prize-eligible.service';
 import { AuthPayload } from '../auth/auth.types';
 import { ExternalPrizeEligibleDto, ExternalPrizeEventsDto } from './external-api.dto';
 
@@ -22,8 +22,14 @@ export class ExternalApiService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly results: ResultsService,
-    private readonly prizeEligible: PrizeEligibleService,
+    @Optional() @Inject('parked.prize.eligible') private readonly prizeEligibleService?: PrizeEligibleService,
   ) {}
+
+  /** Gestão de Prêmio suspensa: as rotas já respondem 404 pelo escopo do produto. */
+  private get prizeEligible(): PrizeEligibleService {
+    if (!this.prizeEligibleService) throw new NotFoundException('Módulo aguardando reativação.');
+    return this.prizeEligibleService;
+  }
 
   /** Resolve (ou cria) a competencia do premio por codigo do programa + ano/mes. */
   private async resolvePrizeCompetence(companyId: string, programCode: string, year: number, month: number) {

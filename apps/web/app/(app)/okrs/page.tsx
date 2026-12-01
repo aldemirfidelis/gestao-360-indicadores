@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
-import { useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { ChevronRight, ClipboardList, GitBranch, List, MessageSquare, Pencil, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
@@ -27,6 +27,8 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/components/auth/auth-provider';
 import { formatDate, formatPercent } from '@/lib/utils';
 import { LoadingState } from '@/components/platform/loading-state';
+import { useSearchParams } from 'next/navigation';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 // React Flow (+CSS) e pesado e so e necessario na visao de fluxo; carrega sob demanda
 // para nao entrar no bundle inicial da pagina de OKRs.
@@ -179,11 +181,26 @@ const PACE_LABEL: Record<string, { label: string; tone: string }> = {
 };
 
 export default function OkrsPage() {
+  return (
+    <Suspense>
+      <OkrsWorkspace />
+    </Suspense>
+  );
+}
+
+function OkrsWorkspace() {
   const qc = useQueryClient();
   const { hasPermission } = useAuth();
   const canCreate = hasPermission(['okrs:create']);
   const canUpdate = hasPermission(['okrs:update']);
   const canDelete = hasPermission(['okrs:delete']);
+  // Link direto (Visão 360°, busca, Meu Dia): destaca e rola até o objetivo.
+  const focusObjectiveId = useSearchParams().get('objective');
+  useEffect(() => {
+    if (!focusObjectiveId) return;
+    const timer = window.setTimeout(() => document.getElementById(`okr-${focusObjectiveId}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 400);
+    return () => window.clearTimeout(timer);
+  }, [focusObjectiveId]);
   const canCheckin = hasPermission(['okrs:checkin', 'okrs:update']);
   const canCreateAction = hasPermission(['actions:create']);
   const [activeCycleId, setActiveCycleId] = useState<string | null>(null);
@@ -470,8 +487,9 @@ export default function OkrsPage() {
       {view === 'list' && (
       <div className="grid gap-4">
         {filteredObjectives.map((o) => (
+          <div key={o.id} id={`okr-${o.id}`} className="scroll-mt-24">
           <SectionCard
-            key={o.id}
+            className={focusObjectiveId === o.id ? 'ring-2 ring-primary/40' : undefined}
             title={o.name}
             description={
               <div className="flex flex-col gap-1.5">
@@ -489,6 +507,7 @@ export default function OkrsPage() {
             }
             actions={
               <div className="flex flex-wrap items-center gap-2 sm:justify-end">
+                <Vision360Button type="OKR_OBJECTIVE" id={o.id} compact />
                 {canUpdate && (
                   <Button variant="outline" size="sm" onClick={() => openEditObjective(o)}>
                     <Pencil className="mr-2 h-4 w-4" />
@@ -690,6 +709,7 @@ export default function OkrsPage() {
               </div>
             )}
           </SectionCard>
+          </div>
         ))}
       </div>
       )}

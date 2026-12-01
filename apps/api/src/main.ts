@@ -1,9 +1,10 @@
 import { isProductModuleActive } from '@g360/shared';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
+import type { NestExpressApplication } from '@nestjs/platform-express';
 import { StructuralHardeningPipe } from './common/pipes/structural-hardening.pipe';
 import helmet from 'helmet';
-import { json, urlencoded } from 'express';
+import { json, urlencoded, type NextFunction, type Request, type Response } from 'express';
 import { Logger } from 'nestjs-pino';
 import pino from 'pino';
 import { AppModule } from './app.module';
@@ -22,7 +23,7 @@ process.on('unhandledRejection', (reason) => {
 
 async function bootstrap() {
   // bufferLogs: segura os logs iniciais do Nest até o logger pino assumir.
-  const app = await NestFactory.create(AppModule, { cors: false, bodyParser: false, bufferLogs: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { cors: false, bodyParser: false, bufferLogs: true });
   app.useLogger(app.get(Logger));
   const logger = app.get(Logger);
 
@@ -30,13 +31,11 @@ async function bootstrap() {
   const port = parseInt(process.env.PORT ?? process.env.API_PORT ?? '3333', 10);
   const prefix = process.env.API_PREFIX ?? 'api';
   const corsOrigin = process.env.API_CORS_ORIGIN ?? 'http://localhost:3000';
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const expressApp = app.getHttpAdapter().getInstance() as any;
-
   app.setGlobalPrefix(prefix);
   // Atras de proxy (DO App Platform / Render / Vercel)
   // permite req.ip resolver corretamente
-  expressApp.set?.('trust proxy', 1);
+  app.set('trust proxy', 1);
+  app.set('query parser', 'extended');
 
   const bodyLimit = process.env.API_BODY_LIMIT ?? '10mb';
   // O conteúdo do editor visual do GED pode trazer fotos embutidas: só essa
@@ -50,7 +49,7 @@ async function bootstrap() {
   app.use(helmet({ crossOriginResourcePolicy: false }));
   // O middleware global de CORS responde OPTIONS com 204 antes dos controllers.
   // Para o Word local via WebDAV, OPTIONS precisa anunciar DAV/MS-Author-Via.
-  if (isProductModuleActive('documents')) expressApp.use?.(`/${prefix}/dav`, (req: any, res: any, next: any) => {
+  if (isProductModuleActive('documents')) app.use(`/${prefix}/dav`, (req: Request, res: Response, next: NextFunction) => {
     if (String(req.method).toUpperCase() !== 'OPTIONS') {
       next();
       return;

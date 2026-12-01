@@ -1,5 +1,5 @@
 'use client';
-import { isDemoRouteAllowed } from '@g360/shared';
+import { isDemoRouteAllowed, isProductRouteActive } from '@g360/shared';
 
 import { ReactNode, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
@@ -13,6 +13,7 @@ import { PortalAnnouncements } from '@/components/portal-admin/portal-announceme
 import { findRoutePermissions } from '@/components/shell/navigation';
 import { Vision360Provider } from '@/components/ui/vision360-context';
 import { Vision360Sidebar } from '@/components/ui/vision360-sidebar';
+import { WhatsNewDialog } from '@/components/connected/whats-new-dialog';
 import { HelpBotFloatingButton } from '@/components/help-bot/help-bot-floating-button';
 import { DemoContactCard } from '@/components/shell/demo-contact-card';
 
@@ -20,7 +21,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth();
   const pathname = usePathname();
   const router = useRouter();
-  const exclusiveTotem = user?.accessProfile?.code === 'TOTEM';
+  // Perfil exclusivo do totem só é levado ao totem quando o módulo de ponto está ativo.
+  const exclusiveTotem = user?.accessProfile?.code === 'TOTEM' && isProductRouteActive('/totem');
 
   useEffect(() => {
     if (!loading && user?.isDemo && !isDemoRouteAllowed(pathname)) router.replace('/meu-dia');
@@ -66,6 +68,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
             <MobileNav />
             <Vision360Sidebar />
+            <WhatsNewDialog />
             {user.isDemo ? <DemoContactCard /> : <HelpBotFloatingButton />}
           </div>
         </Vision360Provider>

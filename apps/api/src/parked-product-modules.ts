@@ -18,6 +18,10 @@ export function parkedProductModules(): DynamicModule[] {
     providers.push({ provide: 'parked.documents.content', useExisting: require('./modules/documents/document-content.service').DocumentContentService });
     providers.push({ provide: 'parked.documents.access', useExisting: require('./modules/documents/document-access.service').DocumentAccessService });
   }
+  if (isProductModuleActive('prize')) {
+    providers.push({ provide: 'parked.prize.eligible', useExisting: require('./modules/prize/prize-eligible.service').PrizeEligibleService });
+    providers.push({ provide: 'parked.prize.connectors', useExisting: require('./modules/prize/prize-connectors.service').PrizeConnectorsService });
+  }
   if (isProductModuleActive('automations')) providers.push({ provide: 'parked.approvals', useExisting: require('./modules/automations/services/workflow-approval.service').WorkflowApprovalService });
   return imports.length ? [{ module: ParkedProductModule, global: true, imports, providers, exports: providers.map((p) => p.provide) }] : [];
 }

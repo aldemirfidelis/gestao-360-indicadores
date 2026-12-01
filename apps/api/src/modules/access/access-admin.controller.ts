@@ -78,7 +78,7 @@ export class AccessAdminController {
   }
 
   @Get('simulate/:userId')
-  simulate(@Param('userId') userId: string) {
-    return this.service.simulate(userId);
+  simulate(@CurrentUser() me: AuthPayload, @Param('userId') userId: string) {
+    return this.service.simulate(userId, me);
   }
 }

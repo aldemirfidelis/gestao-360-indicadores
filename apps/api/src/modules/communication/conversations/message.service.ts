@@ -237,7 +237,7 @@ export class MessageService {
     if (mimeType && !mimeType.startsWith('image/') && !ALLOWED_MIME_TYPES.has(mimeType)) {
       throw new BadRequestException('Tipo de arquivo não permitido para anexo.');
     }
-    let data: Buffer;
+    let data: Buffer<ArrayBuffer>;
     try {
       data = Buffer.from(input.dataBase64, 'base64');
     } catch {

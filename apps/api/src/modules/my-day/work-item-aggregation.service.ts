@@ -9,6 +9,15 @@ import { AccessService } from '../access/access.service';
 import { AuthService } from '../auth/auth.service';
 import { PortalConfigService } from '../portal-admin/services/portal-config.service';
 import type { WorkItemAction } from '@g360/shared';
+import {
+  collectDeviations,
+  collectEffectivenessChecks,
+  collectImpactReviews,
+  collectIndicatorFeeds,
+  collectMonthlyFollowUps,
+  collectOkrCheckins,
+  collectProjectMilestones,
+} from './connected-collectors';
 const EMPLOYEE_FEED_PATH = '/servico-pessoal/comunicacao-interna';
 
 /** Item "rascunho" coletado de um modulo de origem, antes da priorização. */
@@ -78,7 +87,9 @@ export class WorkItemAggregationService {
     const companyId = me.companyId;
     const now = new Date();
 
-    const drafts = await this.collectSources(me);
+    // Fontes que falharam neste ciclo: seus itens antigos não são removidos.
+    const failures: string[] = [];
+    const drafts = await this.collectSources(me, failures);
     const delegations = await this.activeDelegations(me, now);
     for (const delegation of delegations) {
       const delegated = await this.collectSources({
@@ -87,7 +98,7 @@ export class WorkItemAggregationService {
         email: delegation.delegator.email,
         name: delegation.delegator.name,
         role: delegation.delegator.role as any,
-      });
+      }, failures);
       drafts.push(...delegated.map((d) => ({
         ...d,
         assignedUserId: me.sub,
@@ -162,11 +173,17 @@ export class WorkItemAggregationService {
     }
 
     // Remove itens que não estão mais pendentes para este usuário (resolvidos na origem).
-    ops.push(
-      this.prisma.workItemIndex.deleteMany({
-        where: { companyId, assignedUserId: me.sub, dedupeKey: { notIn: seenKeys.length ? seenKeys : ['__none__'] } },
-      }),
-    );
+    // Com fonte em falha, preserva o que havia: uma queda passageira não some com pendências
+    // nem fecha, por engano, os cartões automáticos do quadro de Tarefas.
+    if (failures.length) {
+      this.logger.warn(`Meu Dia (${me.sub}): ${failures.length} fonte(s) com falha (${[...new Set(failures)].join(', ')}); itens antigos preservados.`);
+    } else {
+      ops.push(
+        this.prisma.workItemIndex.deleteMany({
+          where: { companyId, assignedUserId: me.sub, dedupeKey: { notIn: seenKeys.length ? seenKeys : ['__none__'] } },
+        }),
+      );
+    }
 
     // Uma única transação em vez de N upserts sequenciais: colapsa N+1 round-trips
     // ao banco em um só lote. Era o principal gargalo do "Meu Dia" — agravado pela
@@ -176,32 +193,44 @@ export class WorkItemAggregationService {
     return drafts.length;
   }
 
-  private async collectSources(me: AuthPayload): Promise<WorkItemDraft[]> {
+  private async collectSources(me: AuthPayload, failures: string[] = []): Promise<WorkItemDraft[]> {
+    const fail = (source: string) => (error: unknown) => {
+      failures.push(source);
+      return this.warn(source, error);
+    };
     return (await Promise.all([
-      this.collectActions(me).catch((e) => this.warn('collectActions', e)),
-      this.collectActionTasks(me).catch((e) => this.warn('collectActionTasks', e)),
-      this.collectProjectTasks(me).catch((e) => this.warn('collectProjectTasks', e)),
-      this.collectMeetingsToday(me).catch((e) => this.warn('collectMeetingsToday', e)),
-      this.collectIndicatorsOffTarget(me).catch((e) => this.warn('collectIndicatorsOffTarget', e)),
-      this.collectNotifications(me).catch((e) => this.warn('collectNotifications', e)),
-      ...(isProductModuleActive('processes') ? [this.collectProcessReviews(me).catch((e) => this.warn('collectProcessReviews', e))] : []),
-      ...(isProductModuleActive('automations') ? [this.collectWorkflowTasks(me).catch((e) => this.warn('collectWorkflowTasks', e))] : []),
-      ...(isProductModuleActive('automations') ? [this.collectApprovals(me).catch((e) => this.warn('collectApprovals', e))] : []),
-      ...(isProductModuleActive('documents') ? [this.collectDocuments(me).catch((e) => this.warn('collectDocuments', e))] : []),
-      ...(isProductModuleActive('audits') ? [this.collectAudits(me).catch((e) => this.warn('collectAudits', e))] : []),
-      ...(isProductModuleActive('audits') ? [this.collectAuditFindings(me).catch((e) => this.warn('collectAuditFindings', e))] : []),
-      ...(isProductModuleActive('forms') ? [this.collectFormSubmissions(me).catch((e) => this.warn('collectFormSubmissions', e))] : []),
-      ...(isProductModuleActive('risks') ? [this.collectRisks(me).catch((e) => this.warn('collectRisks', e))] : []),
-      ...(isProductModuleActive('nonconformities') ? [this.collectNonConformities(me).catch((e) => this.warn('collectNonConformities', e))] : []),
-      ...(isProductModuleActive('communication') ? [this.collectUnreadCommunications(me).catch((e) => this.warn('collectUnreadCommunications', e))] : []),
-      ...(isProductModuleActive('training') ? [this.collectTrainings(me).catch((e) => this.warn('collectTrainings', e))] : []),
-      ...(isProductModuleActive('asset-security') ? [this.collectSecurityIncidents(me).catch((e) => this.warn('collectSecurityIncidents', e))] : []),
-      ...(isProductModuleActive('personnel') ? [this.collectTimeClock(me).catch((e) => this.warn('collectTimeClock', e))] : []),
-      ...(isProductModuleActive('personnel') ? [this.collectVacations(me).catch((e) => this.warn('collectVacations', e))] : []),
-      ...(isProductModuleActive('personnel') ? [this.collectPersonnelLifecycle(me).catch((e) => this.warn('collectPersonnelLifecycle', e))] : []),
-      ...(isProductModuleActive('procurement') ? [this.collectSupplies(me).catch((e) => this.warn('collectSupplies', e))] : []),
-      ...(isProductModuleActive('recruitment') ? [this.collectRecruitment(me).catch((e) => this.warn('collectRecruitment', e))] : []),
-      ...(isProductModuleActive('compensation') ? [this.collectCompensation(me).catch((e) => this.warn('collectCompensation', e))] : []),
+      this.collectActions(me).catch(fail('collectActions')),
+      this.collectActionTasks(me).catch(fail('collectActionTasks')),
+      this.collectProjectTasks(me).catch(fail('collectProjectTasks')),
+      this.collectMeetingsToday(me).catch(fail('collectMeetingsToday')),
+      this.collectIndicatorsOffTarget(me).catch(fail('collectIndicatorsOffTarget')),
+      this.collectNotifications(me).catch(fail('collectNotifications')),
+      // Conexão 360: o que os módulos ativos esperam de cada pessoa.
+      collectIndicatorFeeds(this.prisma, me).catch(fail('collectIndicatorFeeds')),
+      collectDeviations(this.prisma, me).catch(fail('collectDeviations')),
+      collectEffectivenessChecks(this.prisma, me).catch(fail('collectEffectivenessChecks')),
+      collectOkrCheckins(this.prisma, me).catch(fail('collectOkrCheckins')),
+      collectMonthlyFollowUps(this.prisma, me).catch(fail('collectMonthlyFollowUps')),
+      collectProjectMilestones(this.prisma, me).catch(fail('collectProjectMilestones')),
+      collectImpactReviews(this.prisma, me).catch(fail('collectImpactReviews')),
+      ...(isProductModuleActive('processes') ? [this.collectProcessReviews(me).catch(fail('collectProcessReviews'))] : []),
+      ...(isProductModuleActive('automations') ? [this.collectWorkflowTasks(me).catch(fail('collectWorkflowTasks'))] : []),
+      ...(isProductModuleActive('automations') ? [this.collectApprovals(me).catch(fail('collectApprovals'))] : []),
+      ...(isProductModuleActive('documents') ? [this.collectDocuments(me).catch(fail('collectDocuments'))] : []),
+      ...(isProductModuleActive('audits') ? [this.collectAudits(me).catch(fail('collectAudits'))] : []),
+      ...(isProductModuleActive('audits') ? [this.collectAuditFindings(me).catch(fail('collectAuditFindings'))] : []),
+      ...(isProductModuleActive('forms') ? [this.collectFormSubmissions(me).catch(fail('collectFormSubmissions'))] : []),
+      ...(isProductModuleActive('risks') ? [this.collectRisks(me).catch(fail('collectRisks'))] : []),
+      ...(isProductModuleActive('nonconformities') ? [this.collectNonConformities(me).catch(fail('collectNonConformities'))] : []),
+      ...(isProductModuleActive('communication') ? [this.collectUnreadCommunications(me).catch(fail('collectUnreadCommunications'))] : []),
+      ...(isProductModuleActive('training') ? [this.collectTrainings(me).catch(fail('collectTrainings'))] : []),
+      ...(isProductModuleActive('asset-security') ? [this.collectSecurityIncidents(me).catch(fail('collectSecurityIncidents'))] : []),
+      ...(isProductModuleActive('personnel') ? [this.collectTimeClock(me).catch(fail('collectTimeClock'))] : []),
+      ...(isProductModuleActive('personnel') ? [this.collectVacations(me).catch(fail('collectVacations'))] : []),
+      ...(isProductModuleActive('personnel') ? [this.collectPersonnelLifecycle(me).catch(fail('collectPersonnelLifecycle'))] : []),
+      ...(isProductModuleActive('procurement') ? [this.collectSupplies(me).catch(fail('collectSupplies'))] : []),
+      ...(isProductModuleActive('recruitment') ? [this.collectRecruitment(me).catch(fail('collectRecruitment'))] : []),
+      ...(isProductModuleActive('compensation') ? [this.collectCompensation(me).catch(fail('collectCompensation'))] : []),
     ])).flat();
   }
 
@@ -1398,7 +1427,12 @@ export class WorkItemAggregationService {
       TARGET_MISSED: { type: 'ALERT', crit: 'MEDIUM' },
       PROJECT_LATE: { type: 'ALERT', crit: 'MEDIUM' },
     };
-    return notes.filter((n) => (!n.link || isProductRouteActive(n.link)) && !['MESSAGE', 'MENTION'].includes(n.kind)).map((n) => {
+    // Alertas que já têm item próprio no Meu Dia (plano atrasado, indicador fora da meta,
+    // resultado a lançar, desvio) ficam só no sino, sem duplicar a lista.
+    const coveredByItem = (kind: string, link: string | null) =>
+      ['MESSAGE', 'MENTION', 'INDICATOR_OFF_TARGET', 'ACTION_OVERDUE', 'PENDING_RESULT', 'DEVIATION_CRITICAL'].includes(kind) ||
+      (kind === 'ACTION_DUE_SOON' && Boolean(link?.startsWith('/actions/') && link.includes('?vence=')));
+    return notes.filter((n) => (!n.link || isProductRouteActive(n.link)) && !coveredByItem(n.kind, n.link)).map((n) => {
       const m = map[n.kind as string] ?? { type: 'ALERT', crit: 'LOW' };
       return {
         sourceModule: 'notifications',

@@ -1,19 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import ReactFlow, {
+import {
+  ReactFlow,
   Background,
   Controls,
   Handle,
   Position,
   MarkerType,
-  getRectOfNodes,
-  getTransformForBounds,
+  getNodesBounds,
+  getViewportForBounds,
   type Node,
-  type Edge,
+  type BuiltInEdge,
   type NodeProps,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { ChevronsDownUp, ChevronsUpDown, Download, Minus, Plus, RefreshCw, GitBranch, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -97,7 +98,7 @@ const GAP_X = 36;
 const GAP_Y = 80;
 const TREE_SIZES = { nodeWidth: NODE_W, nodeHeight: NODE_H, gapX: GAP_X, gapY: GAP_Y };
 
-interface OkrNodeData {
+type OkrNodeData = {
   name: string;
   status: string;
   owner: string | null;
@@ -114,7 +115,7 @@ interface OkrNodeData {
   /** Fora da linhagem do objetivo selecionado: fica em segundo plano. */
   dimmed: boolean;
   onToggle: (id: string) => void;
-}
+};
 
 const PACE_LABEL: Record<string, { label: string; color: string }> = {
   AHEAD: { label: 'Adiantado', color: '#2563eb' },
@@ -123,7 +124,7 @@ const PACE_LABEL: Record<string, { label: string; color: string }> = {
   AT_RISK: { label: 'Em risco', color: '#dc2626' },
 };
 
-function OkrNode({ id, data }: NodeProps<OkrNodeData>) {
+function OkrNode({ id, data }: NodeProps<Node<OkrNodeData>>) {
   const color = STATUS_COLOR[data.status] ?? '#94a3b8';
   const delta = data.progressAt !== null ? data.progressNow - data.progressAt : null;
   const collapsed = data.hiddenCount > 0;
@@ -220,7 +221,7 @@ interface GraphOptions {
   onToggle: (id: string) => void;
 }
 
-function buildGraph(objectives: FlowObjective[], options: GraphOptions): { nodes: Node<OkrNodeData>[]; edges: Edge[] } {
+function buildGraph(objectives: FlowObjective[], options: GraphOptions): { nodes: Node<OkrNodeData>[]; edges: BuiltInEdge[] } {
   const byId = new Map(objectives.map((o) => [o.id, o]));
   const layout = anchorLayout(layoutTree(objectives, options.collapsed, TREE_SIZES), options.anchor);
   const lineage = lineageOf(objectives, options.selectedId);
@@ -232,6 +233,8 @@ function buildGraph(objectives: FlowObjective[], options: GraphOptions): { nodes
       id: box.id,
       type: 'okr',
       position: { x: box.x, y: box.y },
+      width: NODE_W,
+      height: NODE_H,
       draggable: false,
       connectable: false,
       data: {
@@ -254,7 +257,7 @@ function buildGraph(objectives: FlowObjective[], options: GraphOptions): { nodes
     };
   });
 
-  const edges = layout.edges.map(({ source, target }): Edge => {
+  const edges = layout.edges.map(({ source, target }): BuiltInEdge => {
     const strong = highlighting && lineage.has(source) && lineage.has(target);
     const color = strong ? '#2563eb' : '#94a3b8';
     return {
@@ -323,10 +326,10 @@ export function OkrFlowchart({
     const viewport = wrapperRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
     if (!viewport || nodes.length === 0) return;
     // Enquadra TODO o fluxo (nao so o que esta visivel) numa imagem horizontal
-    const bounds = getRectOfNodes(nodes);
+    const bounds = getNodesBounds(nodes);
     const imageWidth = Math.min(4096, Math.max(1280, Math.ceil(bounds.width) + 160));
     const imageHeight = Math.min(4096, Math.max(720, Math.ceil(bounds.height) + 160));
-    const [tx, ty, tzoom] = getTransformForBounds(bounds, imageWidth, imageHeight, 0.2, 2, 0.08);
+    const { x: tx, y: ty, zoom: tzoom } = getViewportForBounds(bounds, imageWidth, imageHeight, 0.2, 2, 0.08);
     try {
       const dataUrl = await toPng(viewport, {
         backgroundColor: '#ffffff',

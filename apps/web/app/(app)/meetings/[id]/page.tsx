@@ -29,6 +29,7 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { AnalysisWorkspace, type AnalysisPayload, type AnalysisSaveOptions } from '@/components/platform/analysis-workspace';
 import { api } from '@/lib/api';
 import { formatDate, formatNumber } from '@/lib/utils';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 interface MeetingTask {
   id: string;
@@ -288,6 +289,7 @@ export default function MeetingDetailPage() {
         actions={
           <>
             <StatusBadge value={m.status} label={statusLabels[m.status] ?? m.status} />
+            <Vision360Button type="MEETING" id={m.id} size="default" />
             <Button variant="outline" onClick={() => sendInvites.mutate()} disabled={sendInvites.isPending}>
               <Send className="mr-2 h-4 w-4" />
               Enviar convite

@@ -337,6 +337,33 @@ export class IndicatorsService {
     };
   }
 
+  /**
+   * Leitura direta por id (série, árvore, impacto): o indicador precisa ser da
+   * empresa da sessão e estar numa área visível (dona ou compartilhada), como no detalhe.
+   */
+  async assertReadable(id: string, me: AuthPayload): Promise<void> {
+    const indicator = await this.prisma.indicator.findFirst({
+      where: { id, companyId: me.companyId, deletedAt: null },
+      select: { ownerNodeId: true, sharedAreas: { select: { orgNodeId: true } } },
+    });
+    if (!indicator) throw new NotFoundException('Indicador não encontrado');
+    const permitted = await this.access.listAreaFilter(me.sub, 'indicators', 'view');
+    const linked = [indicator.ownerNodeId, ...indicator.sharedAreas.map((link) => link.orgNodeId)].filter(Boolean) as string[];
+    if (permitted && linked.length && !linked.some((nodeId) => permitted.includes(nodeId))) {
+      throw new ForbiddenException('Você não tem acesso aos indicadores desta área.');
+    }
+  }
+
+  /** Alteração da árvore: indicador da empresa e área com permissão de edição. */
+  async assertWritable(id: string, me: AuthPayload): Promise<void> {
+    const indicator = await this.prisma.indicator.findFirst({
+      where: { id, companyId: me.companyId, deletedAt: null },
+      select: { ownerNodeId: true },
+    });
+    if (!indicator) throw new NotFoundException('Indicador não encontrado');
+    await this.access.assertCanWrite(me.sub, indicator.ownerNodeId, 'indicators', 'edit');
+  }
+
   async getById(id: string, me?: AuthPayload) {
     const indicator = await this.prisma.indicator.findFirst({
       where: { id, deletedAt: null, ...(me ? { companyId: me.companyId } : {}) },

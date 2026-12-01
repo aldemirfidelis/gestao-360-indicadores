@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { AlertTriangle, AtSign, Bookmark, CalendarDays, CheckCircle2, CheckSquare, Clock3, Columns3, EyeOff, FileText, FileWarning, Inbox, LayoutList, Megaphone, MessageSquare, Pin, Plus, RefreshCw, Search, ShieldAlert, SlidersHorizontal, Sparkles, Table2, Target, Stamp, ThumbsDown, ThumbsUp, UserPlus, Users, Workflow, Star, BarChart3, Clock } from 'lucide-react';
+import { AlertTriangle, AtSign, Bookmark, CalendarDays, CheckCircle2, CheckSquare, Clock3, Columns3, EyeOff, FileText, FileWarning, Inbox, LayoutList, Megaphone, MessageSquare, Pin, Plus, RefreshCw, Search, ShieldAlert, SlidersHorizontal, Sparkles, Table2, Target, Stamp, ThumbsDown, ThumbsUp, UserPlus, Users, Workflow, Star, BarChart3, Clock, Goal, GanttChartSquare, Waypoints, BadgeCheck, PencilLine } from 'lucide-react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -69,6 +69,13 @@ const TYPE_META: Record<string, { label: string; icon: typeof Inbox }> = {
   MEETING: { label: 'Reunião', icon: CalendarDays },
   NONCONFORMITY: { label: 'Não conformidade', icon: FileWarning },
   INDICATOR_OFF_TARGET: { label: 'Indicador', icon: Target },
+  INDICATOR_FEED: { label: 'Lançar resultado', icon: PencilLine },
+  DEVIATION: { label: 'Desvio', icon: AlertTriangle },
+  EFFECTIVENESS_CHECK: { label: 'Eficácia', icon: BadgeCheck },
+  OKR_CHECKIN: { label: 'Check-in de OKR', icon: Goal },
+  MONTHLY_FOLLOW_UP: { label: 'Reunião Mensal', icon: CalendarDays },
+  PROJECT_MILESTONE: { label: 'Marco de projeto', icon: GanttChartSquare },
+  IMPACT_REVIEW: { label: 'Revisão de impacto', icon: Waypoints },
   COMMUNICATION_UNREAD: { label: 'Comunicado', icon: Megaphone },
   SECURITY_INCIDENT: { label: 'Ocorrência', icon: ShieldAlert },
   ALERT: { label: 'Alerta', icon: AlertTriangle },
@@ -85,6 +92,7 @@ const PRIORITY_META: Record<string, { label: string; cls: string }> = {
 const VISION360_TYPE: Record<string, string> = {
   ACTION_PLAN: 'ACTION_PLAN', DOCUMENT: 'DOCUMENT', RISK_REGISTER: 'RISK',
   NON_CONFORMITY: 'NON_CONFORMITY', MEETING: 'MEETING', INDICATOR: 'INDICATOR',
+  DEVIATION: 'DEVIATION', OKR_OBJECTIVE: 'OKR_OBJECTIVE', PROCESS: 'PROCESS',
 };
 const TABS = [
   { key: 'overview', label: 'Visão geral' },

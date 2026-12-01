@@ -37,6 +37,8 @@ const TYPE_LABEL: Record<string, string> = {
   TASK: 'Tarefa', OVERDUE_ACTION: 'Ação atrasada', WORKFLOW_TASK: 'Tarefa de fluxo', APPROVAL: 'Aprovação',
   DOCUMENT_REVIEW: 'Documento', RISK_CRITICAL: 'Risco', MEETING: 'Reunião', NONCONFORMITY: 'NC',
   INDICATOR_OFF_TARGET: 'Indicador', ALERT: 'Alerta', MESSAGE: 'Mensagem', MENTION: 'Menção',
+  INDICATOR_FEED: 'Lançar resultado', DEVIATION: 'Desvio', EFFECTIVENESS_CHECK: 'Eficácia', OKR_CHECKIN: 'Check-in de OKR',
+  MONTHLY_FOLLOW_UP: 'Reunião Mensal', PROJECT_MILESTONE: 'Marco de projeto', IMPACT_REVIEW: 'Revisão de impacto',
 };
 
 export default function MeuDiaEquipePage() {

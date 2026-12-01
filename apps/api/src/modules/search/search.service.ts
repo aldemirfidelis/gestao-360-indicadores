@@ -1,10 +1,18 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { extractSnippet } from '@g360/shared';
+import { entity360Href, extractSnippet, isProductModuleActive, orgNodeTypeLabel, status360 } from '@g360/shared';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AccessService } from '../access/access.service';
 import { AuthPayload } from '../auth/auth.types';
 import type { DocumentAccessService } from '../documents/document-access.service';
 import type { DocumentContentService } from '../documents/document-content.service';
+
+const MEETING_KIND_LABELS: Record<string, string> = {
+  INDICATORS: 'Reunião de indicadores',
+  BOARD: 'Reunião de diretoria',
+  SECTOR: 'Reunião da área',
+  PROJECT: 'Reunião de projeto',
+  DEVIATION: 'Reunião de desvio',
+};
 
 @Injectable()
 export class SearchService {
@@ -38,6 +46,102 @@ export class SearchService {
         href: `/documents/${doc.id}`,
         status: doc.status,
       }));
+  }
+
+  /** Permissões efetivas (perfil + concessões), com o curinga `<módulo>:manage`. */
+  private async canView(me: AuthPayload): Promise<(prefix: string) => boolean> {
+    if (me.role === 'SUPER_ADMIN') return () => true;
+    const user = await this.prisma.user.findUnique({
+      where: { id: me.sub },
+      select: {
+        permissions: { select: { permission: { select: { key: true } } } },
+        accessProfile: { select: { permissions: { select: { permission: { select: { key: true } } } } } },
+      },
+    });
+    const keys = new Set<string>();
+    user?.permissions.forEach((item) => keys.add(item.permission.key));
+    user?.accessProfile?.permissions.forEach((item) => keys.add(item.permission.key));
+    return (prefix) => keys.has(`${prefix}:view`) || keys.has(`${prefix}:manage`);
+  }
+
+  /** Processos, projetos, OKRs e reuniões mensais (módulos ativos da Conexão 360). */
+  private async searchConnected(me: AuthPayload, term: string, limit: number) {
+    const companyId = me.companyId;
+    const contains = { contains: term, mode: 'insensitive' as const };
+    const can = await this.canView(me);
+    const pProc = isProductModuleActive('processes') && can('processes') ? await this.access.listAreaFilter(me.sub, 'processes', 'view') : undefined;
+    const [processes, projects, okrs, monthly] = await Promise.all([
+      pProc === undefined
+        ? Promise.resolve([])
+        : this.prisma.process.findMany({
+            where: {
+              companyId,
+              deletedAt: null,
+              AND: [
+                { OR: [{ name: contains }, { code: contains }, { objective: contains }] },
+                ...(pProc ? [{ OR: [{ orgNodeId: { in: pProc } }, { orgNodeId: null }] }] : []),
+              ],
+            },
+            select: { id: true, name: true, code: true, number: true, status: true, orgNode: { select: { name: true } } },
+            take: limit,
+          }),
+      can('projects')
+        ? this.prisma.project.findMany({
+            where: { companyId, deletedAt: null, OR: [{ name: contains }, { code: contains }, { objective: contains }] },
+            select: { id: true, name: true, code: true, status: true, endsAt: true, manager: { select: { name: true } } },
+            take: limit,
+          })
+        : Promise.resolve([]),
+      can('okrs')
+        ? this.prisma.oKRObjective.findMany({
+            where: { deletedAt: null, cycle: { companyId }, OR: [{ name: contains }, { description: contains }] },
+            select: { id: true, name: true, status: true, cycle: { select: { name: true } } },
+            take: limit,
+          })
+        : Promise.resolve([]),
+      can('monthly')
+        ? this.prisma.monthlyMeeting.findMany({
+            where: { companyId, deletedAt: null, OR: [{ title: contains }, { periodRef: contains }] },
+            select: { id: true, title: true, periodRef: true, status: true },
+            orderBy: { periodRef: 'desc' },
+            take: limit,
+          })
+        : Promise.resolve([]),
+    ]);
+    return {
+      processes: processes.map((row) => ({
+        id: row.id,
+        type: 'process',
+        label: row.name,
+        description: `${row.code ?? `PROC-${row.number}`}${row.orgNode?.name ? ` · ${row.orgNode.name}` : ''}`,
+        href: `/processes/${row.id}`,
+        status: row.status,
+      })),
+      projects: projects.map((row) => ({
+        id: row.id,
+        type: 'project',
+        label: row.name,
+        description: [row.code, status360('PROJECT', row.status, { dueDate: row.endsAt }).label, row.manager?.name].filter(Boolean).join(' · '),
+        href: `/projects/${row.id}`,
+        status: row.status,
+      })),
+      okrs: okrs.map((row) => ({
+        id: row.id,
+        type: 'okr',
+        label: row.name,
+        description: `OKR · ${row.cycle.name}`,
+        href: entity360Href('OKR_OBJECTIVE', row.id) ?? '/okrs',
+        status: row.status,
+      })),
+      monthly: monthly.map((row) => ({
+        id: row.id,
+        type: 'monthly',
+        label: row.title,
+        description: `Reunião Mensal · ${row.periodRef}`,
+        href: `/monthly-results/${row.id}`,
+        status: row.status,
+      })),
+    };
   }
 
   async global(me: AuthPayload, q: string, limit = 8) {
@@ -141,10 +245,11 @@ export class SearchService {
       }),
       this.searchDocuments(me, term, limit).catch(() => []),
     ]);
+    const connected = await this.searchConnected(me, term, limit).catch(() => ({ processes: [], projects: [], okrs: [], monthly: [] }));
 
-    return [
-      ...documents,
-      ...indicators.map((i) => ({
+    const groups = [
+      documents,
+      indicators.map((i) => ({
         id: i.id,
         type: 'indicator',
         label: i.name,
@@ -152,15 +257,15 @@ export class SearchService {
         href: `/indicators/${i.id}`,
         status: i.results[0]?.light ?? 'GRAY',
       })),
-      ...orgNodes.map((n) => ({
+      orgNodes.map((n) => ({
         id: n.id,
         type: 'org',
         label: n.name,
-        description: n.type,
-        href: '/org',
+        description: orgNodeTypeLabel(n.type),
+        href: entity360Href('ORG_NODE', n.id) ?? '/org',
         status: 'ACTIVE',
       })),
-      ...actions.map((a) => ({
+      actions.map((a) => ({
         id: a.id,
         type: 'action',
         label: a.title,
@@ -168,7 +273,7 @@ export class SearchService {
         href: `/actions/${a.id}`,
         status: a.status,
       })),
-      ...deviations.map((d) => ({
+      deviations.map((d) => ({
         id: d.id,
         type: 'deviation',
         label: `#${d.number} ${d.title}`,
@@ -176,15 +281,15 @@ export class SearchService {
         href: `/deviations/${d.id}`,
         status: d.status,
       })),
-      ...meetings.map((m) => ({
+      meetings.map((m) => ({
         id: m.id,
         type: 'meeting',
         label: m.title,
-        description: m.kind,
+        description: MEETING_KIND_LABELS[m.kind] ?? 'Reunião',
         href: `/meetings/${m.id}`,
         status: m.startsAt > new Date() ? 'SCHEDULED' : 'DONE',
       })),
-      ...users.map((u) => ({
+      users.map((u) => ({
         id: u.id,
         type: 'user',
         label: u.name,
@@ -192,14 +297,24 @@ export class SearchService {
         href: '/users',
         status: u.active ? 'ACTIVE' : 'INACTIVE',
       })),
-      ...objectives.map((o) => ({
+      objectives.map((o) => ({
         id: o.id,
         type: 'objective',
         label: o.name,
         description: o.map.name,
-        href: `/strategy/${o.map.id}`,
+        href: entity360Href('STRATEGIC_OBJECTIVE', o.id, { mapId: o.map.id }) ?? `/strategy/${o.map.id}`,
         status: o.status,
       })),
-    ].slice(0, limit * 4);
+      connected.processes,
+      connected.projects,
+      connected.okrs,
+      connected.monthly,
+    ];
+    // Intercala os tipos: todos aparecem, mesmo quando um grupo tem muitos resultados.
+    const out: Array<{ id: string; type: string; label: string; description: string; href: string; status: string }> = [];
+    for (let index = 0; out.length < limit * 5 && groups.some((group) => index < group.length); index += 1) {
+      for (const group of groups) if (index < group.length) out.push(group[index]);
+    }
+    return out.slice(0, limit * 5);
   }
 }

@@ -186,8 +186,10 @@ export class AccessAdminService {
   }
 
   // ---------- Simular acesso ----------
-  async simulate(userId: string) {
+  async simulate(userId: string, me?: AuthPayload) {
     const ctx = await this.access.getContext(userId);
+    // Só se simula usuário da empresa efetiva de quem consulta.
+    if (me && ctx.companyId !== me.companyId) throw new NotFoundException('Usuário não encontrado.');
     const areas = await this.areas(ctx.companyId);
     const nameOf = new Map(areas.map((a) => [a.id, a.name]));
     const perModule: Array<{ module: string; view: string; edit: string }> = [];

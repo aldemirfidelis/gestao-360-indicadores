@@ -7,6 +7,8 @@
  * nao estivesse configurada.
  */
 
+import type { JwtSignOptions } from '@nestjs/jwt';
+
 const isProd = (): boolean => process.env.NODE_ENV === 'production';
 
 // Valores conhecidos de exemplo/dev que NAO podem ser usados em producao.
@@ -44,4 +46,9 @@ export function requireSecret(name: string): string {
     );
   }
   return value;
+}
+
+export function jwtExpiresIn(value: string): NonNullable<JwtSignOptions['expiresIn']> {
+  // O jsonwebtoken valida a duração configurada ao assinar o token.
+  return value as NonNullable<JwtSignOptions['expiresIn']>;
 }

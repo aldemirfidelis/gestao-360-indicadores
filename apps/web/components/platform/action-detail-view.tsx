@@ -26,6 +26,7 @@ import { SUGGESTION_STATUS_LABEL, SUGGESTION_TYPE_LABEL, ACTION_STATUS_LABEL, AC
 import { AnalysisWorkspace, type AnalysisPayload, type AnalysisSaveOptions } from '@/components/platform/analysis-workspace';
 import { exportNodeToPng } from '@/lib/export-image';
 import { useAuth } from '@/components/auth/auth-provider';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 interface ActionDetail {
   id: string;
@@ -277,6 +278,7 @@ export function ActionDetailView({
         actions={
           <>
             <StatusBadge value={a.status} label={STATUS_LABEL[a.status] ?? a.status} />
+            <Vision360Button type="ACTION_PLAN" id={a.id} size="default" />
             <Button variant="outline" onClick={() => aiAssist.mutate('general')}>
               <Bot className="mr-2 h-4 w-4" />
               IA assistente

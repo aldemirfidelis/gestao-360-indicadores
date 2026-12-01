@@ -6,6 +6,7 @@ import { lastNPeriodRefs } from '../indicators/period.util';
 import { PeriodsService } from '../periods/periods.service';
 import { AccessService } from '../access/access.service';
 import { AuthPayload } from '../auth/auth.types';
+import { buildArea360 } from './area-360';
 
 // O dashboard agrega dados dos indicadores/ações/desvios: para usuários restritos por
 // área, os números refletem apenas as áreas visíveis (não vaza agregado de outras áreas).
@@ -697,6 +698,21 @@ export class DashboardService {
         deviationPct: r.deviationPct,
         light: r.light,
       }));
+  }
+
+  /** Visão 360 da área selecionada (e subáreas visíveis): estratégia, execução, melhoria e ritos. */
+  async area360(me: AuthPayload, ownerNodeId?: string) {
+    if (!ownerNodeId) throw new BadRequestException('Selecione uma área.');
+    const node = await this.prisma.orgNode.findFirst({
+      where: { id: ownerNodeId, companyId: me.companyId, deletedAt: null },
+      select: { id: true, name: true },
+    });
+    if (!node) throw new BadRequestException('Área inválida para esta empresa.');
+    const subtree = await this.descendantNodeIds(me.companyId, node.id);
+    const permitted = await this.access.listAreaFilter(me.sub, MODULE, 'view');
+    const scope = this.intersectAreaScopes(subtree, permitted) ?? subtree;
+    if (!scope.length) throw new ForbiddenException('Você não tem acesso a esta área.');
+    return { area: node, ...(await buildArea360(this.prisma, me.companyId, scope)) };
   }
 
   async pendingFillCount(me: AuthPayload) {

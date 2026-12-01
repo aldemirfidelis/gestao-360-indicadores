@@ -2,7 +2,7 @@
 
 import { ProcessReferences } from '@/components/processes/process-references';
 
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -257,6 +257,15 @@ export default function OrgPage() {
   const qc = useQueryClient();
   const { user, hasPermission } = useAuth();
   const createMode = searchParams.get('create');
+  // Link direto (Visão 360°, busca): abre o detalhe da área informada.
+  const focusNodeId = searchParams.get('node');
+  const focusedNodeRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (focusNodeId && focusedNodeRef.current !== focusNodeId) {
+      focusedNodeRef.current = focusNodeId;
+      setSelectedNodeId(focusNodeId);
+    }
+  }, [focusNodeId]);
   const canManageOrg = user?.role === 'SUPER_ADMIN' || user?.role === 'COMPANY_ADMIN' || hasPermission('org:manage');
   const canViewAllOrg = canManageOrg || user?.role === 'DIRECTOR' || hasPermission('org:view_all');
   const treeScope: OrgTreeScope = canViewAllOrg ? manualTreeScope ?? 'all' : 'mine';

@@ -220,6 +220,7 @@ export function IndicatorDetailView({
   initialPeriodRef,
   initialView,
   autoAnalyze = false,
+  autoLaunch = false,
   onOpenAction,
   onOpenDeviation,
   headerActions,
@@ -232,6 +233,8 @@ export function IndicatorDetailView({
   initialView?: 'monthly' | 'cumulative';
   /** Vindo do Meu Dia (?analyze=1): entra direto no fluxo de análise de causa (desvio). */
   autoAnalyze?: boolean;
+  /** Vindo do Meu Dia (?launch=AAAA-MM): abre o diálogo de lançamento de resultado. */
+  autoLaunch?: boolean;
   /** Quando embutido na apresentação (Reunião Mensal), mantém a navegação na mesma tela em vez de sair para /actions e /deviations. */
   onOpenAction?: (actionId: string) => void;
   onOpenDeviation?: (deviationId: string) => void;
@@ -570,7 +573,7 @@ export function IndicatorDetailView({
 
       {/* Mesmas ações da tela de Indicadores: quem chegou pelo detalhe lança,
           edita, ajusta metas ou inativa daqui mesmo, sem voltar para a lista. */}
-      {!embedded && <IndicatorActionsBar indicatorId={ind.id} />}
+      {!embedded && <IndicatorActionsBar indicatorId={ind.id} autoLaunch={autoLaunch} />}
       <ProcessReferences type="INDICATOR" targetId={ind.id} />
 
       {/* Fluxo Lógico e Rastreabilidade Superior — fora da apresentação: no telão

@@ -1,242 +1,356 @@
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Vision360Service } from './vision360.service';
-import { NotFoundException } from '@nestjs/common';
 
-describe('Vision360Service - Visão 360° e Análise de Impacto', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+const COMPANY = 'company-1';
+const admin = { sub: 'admin-1', companyId: COMPANY, role: 'SUPER_ADMIN', email: 'a@x', name: 'Admin' } as any;
+const analyst = { sub: 'user-1', companyId: COMPANY, role: 'ANALYST', email: 'u@x', name: 'Analista' } as any;
+const demo = { ...analyst, accessProfileCode: 'DEMO_PUBLIC' } as any;
+
+const indicatorRow = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  name: `Indicador ${id}`,
+  code: `IND-${id}`,
+  status: 'ACTIVE',
+  updatedAt: new Date('2026-11-01'),
+  deletedAt: null,
+  responsibleUserId: 'resp-1',
+  responsibleUser: { id: 'resp-1', name: 'Responsável' },
+  ownerNodeId: 'area-1',
+  ownerNode: { id: 'area-1', name: 'Área 1' },
+  results: [{ light: 'RED' }],
+  sharedAreas: [],
+  ...extra,
+});
+
+const actionRow = (id: string, extra: Record<string, unknown> = {}) => ({
+  id,
+  title: `Plano ${id}`,
+  status: 'IN_PROGRESS',
+  dueDate: null,
+  updatedAt: new Date('2026-11-02'),
+  deletedAt: null,
+  responsibleUserId: 'resp-2',
+  responsibleUser: { id: 'resp-2', name: 'Executor' },
+  ownerNodeId: 'area-2',
+  ownerNode: { id: 'area-2', name: 'Área 2' },
+  ...extra,
+});
+
+function makePrisma(overrides: Record<string, any> = {}) {
+  const prisma: any = {
+    indicator: { findFirst: vi.fn().mockResolvedValue(null), findMany: vi.fn().mockResolvedValue([]) },
+    actionPlan: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]), create: vi.fn().mockResolvedValue({ id: 'plan-new' }) },
+    deviation: { findFirst: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
+    relationshipLink: {
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+      create: vi.fn().mockImplementation(({ data }: any) => Promise.resolve({ id: 'link-1', ...data })),
+      update: vi.fn().mockResolvedValue({ id: 'link-1' }),
+    },
+    relationshipAuditLog: { create: vi.fn().mockResolvedValue({}) },
+    documentRelation: { findMany: vi.fn().mockResolvedValue([]) },
+    user: {
+      findUnique: vi.fn().mockResolvedValue({ permissions: [], accessProfile: { permissions: [] } }),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
+    orgNode: { findMany: vi.fn().mockResolvedValue([{ id: 'area-1', name: 'Área 1', parentId: null }]) },
+    company: { findUnique: vi.fn().mockResolvedValue({ name: 'Empresa', tradeName: 'Empresa X' }) },
+    impactAnalysis: { create: vi.fn().mockResolvedValue({ id: 'analysis-1' }) },
+    impactAnalysisItem: {
+      create: vi.fn().mockResolvedValue({ id: 'item-1' }),
+      findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
+      updateManyAndReturn: vi.fn().mockImplementation(({ data }: any) => Promise.resolve([{ id: 'item-1', ...data }])),
+    },
+    notification: { create: vi.fn().mockResolvedValue({}) },
+    ...overrides,
+  };
+  prisma.$transaction = vi.fn().mockImplementation((fn: any) => fn(prisma));
+  return prisma;
+}
+
+function grant(prisma: any, keys: string[]) {
+  prisma.user.findUnique.mockResolvedValue({
+    permissions: keys.map((key) => ({ permission: { key } })),
+    accessProfile: { permissions: [] },
+  });
+}
+
+const access = (areas: string[] | null = null) => ({ listAreaFilter: vi.fn().mockResolvedValue(areas) }) as any;
+
+describe('Vision360Service — Conexão 360', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  describe('tipos', () => {
+    it('aceita apelidos legados e recusa tipos desconhecidos ou de módulos suspensos', () => {
+      const service = new Vision360Service(makePrisma(), access());
+      expect(service.resolveType('sector')).toBe('ORG_NODE');
+      expect(service.resolveType('action')).toBe('ACTION_PLAN');
+      expect(() => service.resolveType('REQUISITO')).toThrow(BadRequestException);
+      expect(() => service.resolveType('RISK')).toThrow(NotFoundException);
+    });
   });
 
-  function makeService(prismaMock: any) {
-    return new Vision360Service(prismaMock as any);
-  }
+  describe('vínculos manuais', () => {
+    it('cria vínculo entre registros da empresa, com tipos canônicos e trilha na mesma transação', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1'));
+      prisma.actionPlan.findFirst.mockResolvedValue(actionRow('plan-1'));
+      const service = new Vision360Service(prisma, access());
 
-  describe('addLink (Cadastro de Vínculos Manuais)', () => {
-    it('deve criar um vínculo novo se não existir duplicata', async () => {
-      const prisma = {
-        relationshipLink: {
-          findFirst: vi.fn().mockResolvedValue(null),
-          create: vi.fn().mockResolvedValue({ id: 'link-123' }),
-        },
-        relationshipAuditLog: {
-          create: vi.fn().mockResolvedValue({}),
-        },
-      };
-
-      const service = makeService(prisma);
-      const dto = {
-        sourceEntityType: 'INDICATOR',
+      const link = await service.addLink(admin, {
+        sourceEntityType: 'indicator',
         sourceEntityId: 'ind-1',
-        targetEntityType: 'PROCESS',
-        targetEntityId: 'proc-1',
-        relationshipType: 'pertence_a',
+        targetEntityType: 'ACTION',
+        targetEntityId: 'plan-1',
+        relationshipType: 'monitora',
         criticality: 'HIGH',
         isMandatory: false,
-        notes: 'Teste',
-      };
+        notes: ' Acompanha a meta ',
+      });
 
-      const result = await service.addLink('company-1', 'user-1', dto);
-
-      expect(prisma.relationshipLink.findFirst).toHaveBeenCalled();
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
       expect(prisma.relationshipLink.create).toHaveBeenCalledWith({
-        data: {
-          companyId: 'company-1',
+        data: expect.objectContaining({
+          companyId: COMPANY,
           sourceEntityType: 'INDICATOR',
-          sourceEntityId: 'ind-1',
-          targetEntityType: 'PROCESS',
-          targetEntityId: 'proc-1',
-          relationshipType: 'pertence_a',
-          criticality: 'HIGH',
-          isMandatory: false,
-          originType: 'MANUAL',
-          notes: 'Teste',
-          createdById: 'user-1',
-        },
+          targetEntityType: 'ACTION_PLAN',
+          relationshipType: 'monitora',
+          notes: 'Acompanha a meta',
+          createdById: 'admin-1',
+        }),
       });
       expect(prisma.relationshipAuditLog.create).toHaveBeenCalled();
-      expect(result.id).toBe('link-123');
+      expect(link.id).toBe('link-1');
     });
 
-    it('deve lançar erro se já existir um vínculo (evitando duplicações ou loops de 1 nível)', async () => {
-      const prisma = {
-        relationshipLink: {
-          findFirst: vi.fn().mockResolvedValue({ id: 'existing-link' }),
-        },
-      };
-
-      const service = makeService(prisma);
-      const dto = {
-        sourceEntityType: 'INDICATOR',
-        sourceEntityId: 'ind-1',
-        targetEntityType: 'PROCESS',
-        targetEntityId: 'proc-1',
-        relationshipType: 'pertence_a',
-        criticality: 'HIGH',
-        isMandatory: false,
-      };
-
+    it('não vincula registro de outra empresa (o destino não é encontrado no escopo da empresa)', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1'));
+      prisma.actionPlan.findFirst.mockResolvedValue(null);
+      const service = new Vision360Service(prisma, access());
       await expect(
-        service.addLink('company-1', 'user-1', dto),
-      ).rejects.toThrow('Já existe um relacionamento entre estes registros.');
-    });
-  });
-
-  describe('removeLink', () => {
-    it('deve arquivar (exclusão lógica) um vínculo existente', async () => {
-      const prisma = {
-        relationshipLink: {
-          findFirst: vi.fn().mockResolvedValue({ id: 'link-123', sourceEntityType: 'INDICATOR', sourceEntityId: 'ind-1', targetEntityType: 'PROCESS', targetEntityId: 'proc-1' }),
-          update: vi.fn().mockResolvedValue({ id: 'link-123', deletedAt: new Date() }),
-        },
-        relationshipAuditLog: {
-          create: vi.fn().mockResolvedValue({}),
-        },
-      };
-
-      const service = makeService(prisma);
-      const result = await service.removeLink('company-1', 'user-1', 'link-123');
-
-      expect(prisma.relationshipLink.findFirst).toHaveBeenCalled();
-      expect(prisma.relationshipLink.update).toHaveBeenCalled();
-      expect(prisma.relationshipAuditLog.create).toHaveBeenCalled();
-      expect(result.id).toBe('link-123');
-    });
-
-    it('deve lançar NotFound se o vínculo não for encontrado ou for de outro tenant', async () => {
-      const prisma = {
-        relationshipLink: {
-          findFirst: vi.fn().mockResolvedValue(null),
-        },
-      };
-
-      const service = makeService(prisma);
-      await expect(
-        service.removeLink('company-1', 'user-1', 'link-123'),
+        service.addLink(admin, {
+          sourceEntityType: 'INDICATOR', sourceEntityId: 'ind-1', targetEntityType: 'ACTION_PLAN', targetEntityId: 'plan-de-outra-empresa',
+          relationshipType: 'monitora', criticality: 'MEDIUM', isMandatory: false,
+        }),
       ).rejects.toBeInstanceOf(NotFoundException);
+      expect(prisma.actionPlan.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ companyId: COMPANY }) }));
+      expect(prisma.relationshipLink.create).not.toHaveBeenCalled();
+    });
+
+    it('recusa duplicidade com 409, auto vínculo, tipo de relação inválido e demonstração', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1'));
+      prisma.actionPlan.findFirst.mockResolvedValue(actionRow('plan-1'));
+      prisma.relationshipLink.findFirst.mockResolvedValue({ id: 'existing' });
+      const service = new Vision360Service(prisma, access());
+      const base = { sourceEntityType: 'INDICATOR', sourceEntityId: 'ind-1', targetEntityType: 'ACTION_PLAN', targetEntityId: 'plan-1', relationshipType: 'monitora', criticality: 'MEDIUM' as const, isMandatory: false };
+
+      await expect(service.addLink(admin, base)).rejects.toBeInstanceOf(ConflictException);
+      await expect(service.addLink(admin, { ...base, targetEntityType: 'INDICATOR', targetEntityId: 'ind-1' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.addLink(admin, { ...base, relationshipType: 'qualquer_coisa' })).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.addLink(demo, base)).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('protege ambos os registros ao remover um vínculo manual', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1'));
+      prisma.actionPlan.findFirst.mockResolvedValue(actionRow('plan-1'));
+      prisma.relationshipLink.findFirst.mockResolvedValue({
+        id: 'link-1', sourceEntityType: 'INDICATOR', sourceEntityId: 'ind-1',
+        targetEntityType: 'ACTION_PLAN', targetEntityId: 'plan-1',
+      });
+      grant(prisma, ['indicators:view', 'vision360:manage']);
+      const service = new Vision360Service(prisma, access());
+
+      await expect(service.removeLink(analyst, 'link-1')).rejects.toBeInstanceOf(ForbiddenException);
+      await service.removeLink(admin, 'link-1');
+      expect(prisma.relationshipLink.update).toHaveBeenCalledTimes(1);
     });
   });
 
-  describe('simulateImpact (BFS com profundidade limitada e prevenção de loops)', () => {
-    it('deve propagar impacto até profundidade 3 sem entrar em loop infinito', async () => {
-      const prisma = {
-        indicator: {
-          findFirst: vi.fn().mockImplementation(({ where }) => {
-            if (where.id === 'ind-A') return Promise.resolve({ id: 'ind-A', name: 'Ind A', code: 'A', status: 'ACTIVE', responsibleUserId: 'u1', ownerNode: null, responsibleUser: null });
-            if (where.id === 'ind-B') return Promise.resolve({ id: 'ind-B', name: 'Ind B', code: 'B', status: 'ACTIVE', responsibleUserId: 'u1', ownerNode: null, responsibleUser: null });
-            if (where.id === 'ind-C') return Promise.resolve({ id: 'ind-C', name: 'Ind C', code: 'C', status: 'ACTIVE', responsibleUserId: 'u1', ownerNode: null, responsibleUser: null });
-            return Promise.resolve(null);
-          }),
-        },
-        actionPlan: { findMany: vi.fn().mockResolvedValue([]) },
-        deviation: { findMany: vi.fn().mockResolvedValue([]) },
-        meeting: { findMany: vi.fn().mockResolvedValue([]) },
-        process: { findMany: vi.fn().mockResolvedValue([]) },
-        relationshipLink: {
-          findMany: vi.fn().mockImplementation(({ where }) => {
-            if (where.OR[0].sourceEntityId === 'ind-A') {
-              return Promise.resolve([
-                {
-                  id: 'link-AB',
-                  sourceEntityType: 'INDICATOR',
-                  sourceEntityId: 'ind-A',
-                  targetEntityType: 'INDICATOR',
-                  targetEntityId: 'ind-B',
-                  relationshipType: 'pertence_a',
-                  criticality: 'HIGH',
-                  isMandatory: true,
-                },
-              ]);
-            }
-            if (where.OR[0].sourceEntityId === 'ind-B') {
-              return Promise.resolve([
-                {
-                  id: 'link-BC',
-                  sourceEntityType: 'INDICATOR',
-                  sourceEntityId: 'ind-B',
-                  targetEntityType: 'INDICATOR',
-                  targetEntityId: 'ind-C',
-                  relationshipType: 'pertence_a',
-                  criticality: 'MEDIUM',
-                  isMandatory: false,
-                },
-              ]);
-            }
-            if (where.OR[0].sourceEntityId === 'ind-C') {
-              return Promise.resolve([
-                {
-                  id: 'link-CA',
-                  sourceEntityType: 'INDICATOR',
-                  sourceEntityId: 'ind-C',
-                  targetEntityType: 'INDICATOR',
-                  targetEntityId: 'ind-A',
-                  relationshipType: 'pertence_a',
-                  criticality: 'LOW',
-                  isMandatory: false,
-                },
-              ]);
-            }
-            return Promise.resolve([]);
-          }),
-        },
-      };
+  describe('Visão 360° do registro', () => {
+    it('agrupa vínculos automáticos por módulo e esconde detalhes sem permissão do módulo de destino', async () => {
+      const prisma = makePrisma();
+      // 1ª chamada: resumo do registro aberto; 2ª: vínculos automáticos.
+      prisma.indicator.findFirst
+        .mockResolvedValueOnce(indicatorRow('ind-1'))
+        .mockResolvedValueOnce({
+          ownerNode: { id: 'area-1', name: 'Área 1', code: null, type: 'SECTOR', active: true, deletedAt: null },
+          strategicObjective: null,
+          strategicObjectiveLinks: [],
+          keyResults: [],
+          deviations: [],
+          treatmentCases: [],
+          actions: [actionRow('plan-1')],
+          meetings: [],
+          projects: [],
+          processes: [],
+          processIntegrations: [],
+          documents: [],
+          childRelations: [],
+          parentRelations: [],
+          monthlyMeetingIndicators: [],
+        });
+      grant(prisma, ['indicators:view', 'vision360:view']);
+      const service = new Vision360Service(prisma, access(null));
 
-      const service = makeService(prisma);
-      const impacts = await service.simulateImpact('company-1', 'INDICATOR', 'ind-A', 3);
+      const view = await service.getLinks(analyst, 'INDICATOR', 'ind-1');
 
-      expect(impacts.length).toBe(2);
-      expect(impacts[0].affectedEntityId).toBe('ind-B');
-      expect(impacts[1].affectedEntityId).toBe('ind-C');
+      expect(view.summary.statusLabel).toBe('Fora da meta');
+      expect(view.summary.tone).toBe('red');
+      expect(view.groups.map((group) => group.type)).toEqual(['ORG_NODE', 'ACTION_PLAN']);
+      const plan = view.groups[1].items[0];
+      expect(plan.restricted).toBe(true);
+      expect(plan.id).toBe('');
+      expect(plan.linkId).toMatch(/^restricted-/);
+      expect(plan.name).toBe('Registro relacionado com acesso restrito');
+      expect(plan.href).toBeNull();
+      expect(view.totals).toMatchObject({ all: 2, restricted: 1 });
+      expect(view.permissions.canManageLinks).toBe(false);
+    });
+
+    it('bloqueia a consulta do registro aberto fora das áreas do usuário', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1', { ownerNodeId: 'area-9' }));
+      grant(prisma, ['indicators:view', 'vision360:view']);
+      const service = new Vision360Service(prisma, access(['area-1']));
+      await expect(service.getLinks(analyst, 'INDICATOR', 'ind-1')).rejects.toBeInstanceOf(ForbiddenException);
+    });
+
+    it('libera indicador compartilhado com uma área do usuário', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst
+        .mockResolvedValueOnce(indicatorRow('ind-1', { ownerNodeId: 'area-9', sharedAreas: [{ orgNodeId: 'area-1' }] }))
+        .mockResolvedValueOnce(null);
+      grant(prisma, ['indicators:view', 'vision360:view']);
+      const service = new Vision360Service(prisma, access(['area-1']));
+      const view = await service.getLinks(analyst, 'INDICATOR', 'ind-1');
+      expect(view.summary.id).toBe('ind-1');
     });
   });
 
-  describe('saveImpactAnalysis', () => {
-    it('deve salvar a análise e gerar tarefas/plano de ação e notificações se configurado', async () => {
-      const prisma = {
-        impactAnalysis: {
-          create: vi.fn().mockResolvedValue({ id: 'analysis-123' }),
-        },
-        impactAnalysisItem: {
-          create: vi.fn().mockResolvedValue({ id: 'item-123' }),
-        },
-        actionPlan: {
-          create: vi.fn().mockResolvedValue({ id: 'task-123' }),
-        },
-        notification: {
-          create: vi.fn().mockResolvedValue({ id: 'notif-123' }),
-        },
-      };
+  describe('análise de impacto', () => {
+    it('limita a profundidade, não propaga por áreas e suaviza o impacto indireto', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst
+        .mockResolvedValueOnce(indicatorRow('ind-1'))
+        .mockResolvedValueOnce({
+          ownerNode: { id: 'area-1', name: 'Área 1', type: 'SECTOR', active: true, deletedAt: null },
+          deviations: [{ id: 'dev-1', number: 7, title: 'Desvio 7', status: 'OPEN', deletedAt: null, indicator: { ownerNodeId: 'area-1', ownerNode: { name: 'Área 1' } } }],
+          actions: [],
+        });
+      prisma.deviation.findFirst.mockResolvedValue({
+        indicator: indicatorRow('ind-1'),
+        actions: [actionRow('plan-1')],
+        treatmentCases: [],
+        meetings: [],
+        analyses: [],
+        processIntegrations: [],
+      });
+      const service = new Vision360Service(prisma, access());
 
-      const service = makeService(prisma);
+      const impacts = await service.simulateImpact(admin, 'INDICATOR', 'ind-1', 99);
+
+      expect(impacts.some((impact) => impact.affectedEntityType === 'ORG_NODE')).toBe(false);
+      const deviation = impacts.find((impact) => impact.affectedEntityId === 'dev-1')!;
+      const plan = impacts.find((impact) => impact.affectedEntityId === 'plan-1')!;
+      expect(deviation).toMatchObject({ depth: 1, impactLevel: 'CRITICAL', isMandatory: true, affectedTypeLabel: 'Desvio' });
+      expect(plan).toMatchObject({ depth: 2, impactLevel: 'HIGH', relationshipPath: 'Indicador ➔ Desvio ➔ Plano de ação' });
+    });
+
+    it('aplica o escopo do usuário à raiz e aos registros afetados pela simulação', async () => {
+      const prisma = makePrisma();
+      grant(prisma, ['indicators:view', 'vision360:impact']);
+      prisma.indicator.findFirst
+        .mockResolvedValueOnce(indicatorRow('ind-1', { ownerNodeId: 'area-9' }))
+        .mockResolvedValueOnce(indicatorRow('ind-1'))
+        .mockResolvedValueOnce({ actions: [actionRow('plan-1')] });
+      const service = new Vision360Service(prisma, access(['area-1']));
+
+      await expect(service.simulateImpact(analyst, 'INDICATOR', 'ind-1')).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(service.simulateImpact(analyst, 'INDICATOR', 'ind-1')).resolves.toEqual([]);
+      expect(prisma.actionPlan.findFirst).not.toHaveBeenCalled();
+    });
+
+    it('recusa responsável de outra empresa e registra plano ligado ao registro afetado', async () => {
+      const prisma = makePrisma();
+      prisma.indicator.findFirst.mockResolvedValue(indicatorRow('ind-1'));
+      prisma.indicator.findMany.mockResolvedValue([indicatorRow('ind-2')]);
+      const service = new Vision360Service(prisma, access());
       const dto = {
-        sourceEntityType: 'INDICATOR',
-        sourceEntityId: 'ind-1',
-        operationType: 'UPDATE',
-        changeSummary: 'Edição cadastral',
-        impactLevel: 'HIGH',
-        justification: 'Alteração estratégica',
-        affectedItems: [
-          {
-            affectedEntityType: 'PROCESS',
-            affectedEntityId: 'proc-1',
-            relationshipPath: 'INDICATOR ➔ PROCESS',
-            impactReason: 'Vínculo via processo',
-            impactLevel: 'CRITICAL',
-            recommendedAction: 'Ajustar no fluxo',
-            requiresReview: true,
-            requiresTask: true,
-            responsibleUserId: 'user-resp-1',
-            dueDate: '2026-06-15',
-          },
-        ],
+        sourceEntityType: 'INDICATOR', sourceEntityId: 'ind-1', operationType: 'UPDATE' as const, changeSummary: 'Meta revista',
+        impactLevel: 'HIGH' as const, justification: 'Novo orçamento',
+        affectedItems: [{ affectedEntityType: 'INDICATOR', affectedEntityId: 'ind-2', impactLevel: 'HIGH' as const, requiresReview: true, requiresTask: true, responsibleUserId: 'user-x', impactReason: 'Compõe o indicador' }],
       };
 
-      const result = await service.saveImpactAnalysis('company-1', 'user-1', dto);
+      grant(prisma, ['indicators:view', 'vision360:impact']);
+      prisma.indicator.findMany.mockResolvedValueOnce([indicatorRow('ind-2', { ownerNodeId: 'area-9' })]);
+      prisma.user.findMany.mockResolvedValueOnce([{ id: 'user-x' }]);
+      await expect(new Vision360Service(prisma, access(['area-1'])).saveImpactAnalysis(analyst, dto)).rejects.toBeInstanceOf(ForbiddenException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
 
-      expect(prisma.impactAnalysis.create).toHaveBeenCalled();
-      expect(prisma.impactAnalysisItem.create).toHaveBeenCalled();
-      expect(prisma.actionPlan.create).toHaveBeenCalled();
-      expect(prisma.notification.create).toHaveBeenCalled();
-      expect(result.id).toBe('analysis-123');
+      prisma.user.findMany.mockResolvedValueOnce([]);
+      await expect(service.saveImpactAnalysis(admin, dto)).rejects.toBeInstanceOf(BadRequestException);
+
+      prisma.user.findMany.mockResolvedValueOnce([{ id: 'user-x' }]);
+      await service.saveImpactAnalysis(admin, dto);
+      expect(prisma.actionPlan.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          origin: 'RELATIONSHIP_MAP',
+          originRefId: 'item-1',
+          indicatorId: 'ind-2',
+          ownerNodeId: 'area-1',
+          responsibleUserId: 'user-x',
+          title: 'Revisão de impacto: indicador "Indicador ind-2"',
+        }),
+      });
+      expect(prisma.notification.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ userId: 'user-x', link: '/central-impactos?item=item-1' }),
+      });
+    });
+  });
+
+  describe('pendências de impacto', () => {
+    it('o responsável resolve a própria pendência com data, autor e observação', async () => {
+      const prisma = makePrisma();
+      prisma.impactAnalysisItem.findFirst.mockResolvedValue({ id: 'item-1', status: 'PENDING', responsibleUserId: 'user-1', affectedEntityType: 'INDICATOR', affectedEntityId: 'ind-2' });
+      const service = new Vision360Service(prisma, access());
+      await service.resolvePendingImpact(analyst, 'item-1', ' Meta ajustada ');
+      expect(prisma.impactAnalysisItem.updateManyAndReturn).toHaveBeenCalledWith({
+        where: { id: 'item-1', companyId: COMPANY, status: 'PENDING', responsibleUserId: 'user-1' },
+        data: expect.objectContaining({ status: 'RESOLVED', resolvedById: 'user-1', resolutionNote: 'Meta ajustada', resolvedAt: expect.any(Date) }),
+      });
+    });
+
+    it('impede terceiros sem permissão e pendência já resolvida', async () => {
+      const prisma = makePrisma();
+      const service = new Vision360Service(prisma, access());
+      prisma.impactAnalysisItem.findFirst.mockResolvedValueOnce({ id: 'item-1', status: 'PENDING', responsibleUserId: 'outra-pessoa' });
+      await expect(service.resolvePendingImpact(analyst, 'item-1')).rejects.toBeInstanceOf(ForbiddenException);
+      prisma.impactAnalysisItem.findFirst.mockResolvedValueOnce({ id: 'item-1', status: 'RESOLVED', responsibleUserId: 'user-1' });
+      await expect(service.resolvePendingImpact(analyst, 'item-1')).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('preserva a resolução registrada por outra requisição simultânea', async () => {
+      const prisma = makePrisma();
+      prisma.impactAnalysisItem.findFirst.mockResolvedValue({ id: 'item-1', status: 'PENDING', responsibleUserId: 'user-1' });
+      prisma.impactAnalysisItem.updateManyAndReturn.mockResolvedValue([]);
+      const service = new Vision360Service(prisma, access());
+
+      await expect(service.resolvePendingImpact(analyst, 'item-1')).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.relationshipAuditLog.create).not.toHaveBeenCalled();
+    });
+
+    it('sem permissão de gestão, "todas" vira "minhas"', async () => {
+      const prisma = makePrisma();
+      const service = new Vision360Service(prisma, access());
+      await service.getPendingImpacts(analyst, { scope: 'all' });
+      expect(prisma.impactAnalysisItem.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: expect.objectContaining({ companyId: COMPANY, responsibleUserId: 'user-1', status: 'PENDING' }),
+      }));
     });
   });
 });

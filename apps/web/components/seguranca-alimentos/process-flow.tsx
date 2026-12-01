@@ -1,14 +1,15 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import ReactFlow, {
+import {
+  ReactFlow,
   Background,
   Controls,
   ReactFlowProvider,
   useNodesState,
   type Node,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { useMutation } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Card, CardContent } from '@/components/ui/card';
@@ -43,7 +44,7 @@ export function ProcessFlow(props: ProcessFlowProps) {
 }
 
 function FlowCanvas({ processes, canManage, onOpenId, onChanged, statusLabel }: ProcessFlowProps) {
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
 
   const persist = useMutation({
     mutationFn: ({ id, positionX, positionY }: { id: string; positionX: number; positionY: number }) =>

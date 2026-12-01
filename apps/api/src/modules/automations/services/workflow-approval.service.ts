@@ -83,12 +83,13 @@ export class WorkflowApprovalService {
           })
         )?.id ?? null;
 
-      case 'ROLE':
+      case 'ROLE': {
         const roleUsers = await this.prisma.user.findMany({
           where: { companyId, role: config.role, active: true },
           select: { id: true },
         });
         return roleUsers.length > 0 ? roleUsers[0].id : null;
+      }
 
       case 'SECTOR_MANAGER':
         if (context.ownerNodeId) {
@@ -99,17 +100,19 @@ export class WorkflowApprovalService {
         }
         return null;
 
-      case 'CREATOR':
+      case 'CREATOR': {
         if (!instance.sourceEventId) return null;
         const creatorEvent = await this.prisma.workflowEvent.findFirst({ where: { id: instance.sourceEventId, companyId } });
         return creatorEvent?.eventPayload ? JSON.parse(creatorEvent.eventPayload || '{}').userId || null : null;
+      }
 
-      default:
+      default: {
         const admin = await this.prisma.user.findFirst({
           where: { companyId, role: 'COMPANY_ADMIN', active: true },
           select: { id: true },
         });
         return admin?.id || null;
+      }
     }
   }
 

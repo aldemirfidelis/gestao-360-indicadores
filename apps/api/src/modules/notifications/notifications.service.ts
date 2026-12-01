@@ -3,6 +3,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ActionStatus, NotificationKind } from '@prisma/client';
 import { PushService } from '../push/push.service';
+import { monthLabel, previousMonthRef, saoPauloParts } from '../my-day/connected-collectors';
 
 const DEFAULT_REQUISITION_SLA_DAYS = 30;
 
@@ -62,73 +63,136 @@ export class NotificationsService {
    * Job manual: gera alertas baseados em regras de negócio.
    * Em produção seria um cron com BullMQ. Aqui pode ser chamado on-demand.
    */
+  /**
+   * Cria o alerta só se a mesma situação ainda não foi avisada (lida ou não). O link
+   * carrega a situação (prazo/período); `legacyLink` evita repetir alertas ainda
+   * não lidos gravados no formato anterior.
+   */
+  private async notifyOnce(
+    companyId: string,
+    userId: string,
+    kind: NotificationKind,
+    title: string,
+    body: string,
+    link: string,
+    legacyLink?: string,
+  ): Promise<boolean> {
+    const exists = await this.prisma.notification.findFirst({
+      where: { companyId, userId, kind, OR: [{ link }, ...(legacyLink ? [{ link: legacyLink, readAt: null }] : [])] },
+      select: { id: true },
+    });
+    if (exists) return false;
+    await this.create(companyId, userId, kind, title, body, link);
+    return true;
+  }
+
   async generateAlerts(companyId: string) {
     const created: string[] = [];
 
-    // 1. Ações atrasadas
+    const now = new Date();
+    const day = (date: Date | null | undefined) => (date ? date.toISOString().slice(0, 10) : 'sem-prazo');
+    const open = [ActionStatus.DONE, ActionStatus.DONE_LATE, ActionStatus.CANCELLED, ActionStatus.EFFECTIVE, ActionStatus.INEFFECTIVE];
+
+    // 1. Ações atrasadas — uma vez por prazo (o link carrega o prazo vencido).
     const overdueActions = await this.prisma.actionPlan.findMany({
-      where: {
-        companyId,
-        deletedAt: null,
-        dueDate: { lt: new Date() },
-        status: { notIn: [ActionStatus.DONE, ActionStatus.DONE_LATE, ActionStatus.CANCELLED] },
-      },
-      include: { responsibleUser: { select: { id: true } } },
-      take: 50,
+      where: { companyId, deletedAt: null, dueDate: { lt: now }, status: { notIn: open }, responsibleUserId: { not: null } },
+      select: { id: true, title: true, dueDate: true, responsibleUserId: true },
+      take: 100,
     });
     for (const a of overdueActions) {
-      if (!a.responsibleUser?.id) continue;
-      const exists = await this.prisma.notification.findFirst({
-        where: {
-          companyId,
-          userId: a.responsibleUser.id,
-          kind: NotificationKind.ACTION_OVERDUE,
-          link: `/actions/${a.id}`,
-          readAt: null,
-        },
-      });
-      if (exists) continue;
-      await this.create(
-        companyId,
-        a.responsibleUser.id,
-        NotificationKind.ACTION_OVERDUE,
-        `Ação atrasada: ${a.title}`,
-        `Prazo vencido em ${a.dueDate?.toLocaleDateString('pt-BR')}`,
-        `/actions/${a.id}`,
-      );
-      created.push(a.id);
+      const sent = await this.notifyOnce(companyId, a.responsibleUserId!, NotificationKind.ACTION_OVERDUE,
+        `Ação atrasada: ${a.title}`, `Prazo vencido em ${a.dueDate?.toLocaleDateString('pt-BR')}`,
+        `/actions/${a.id}?prazo=${day(a.dueDate)}`, `/actions/${a.id}`);
+      if (sent) created.push(a.id);
     }
 
-    // 2. Indicadores em vermelho
-    const reds = await this.prisma.indicatorResult.findMany({
-      where: { indicator: { companyId, deletedAt: null }, light: 'RED' },
+    // 2. Ação vencendo em até 3 dias — aviso preventivo, uma vez por prazo.
+    const soon = new Date(now.getTime() + 3 * 86400_000);
+    const dueSoon = await this.prisma.actionPlan.findMany({
+      where: { companyId, deletedAt: null, dueDate: { gte: now, lte: soon }, status: { notIn: open }, responsibleUserId: { not: null } },
+      select: { id: true, title: true, dueDate: true, responsibleUserId: true },
+      take: 100,
+    });
+    for (const a of dueSoon) {
+      const sent = await this.notifyOnce(companyId, a.responsibleUserId!, NotificationKind.ACTION_DUE_SOON,
+        `Ação vence em breve: ${a.title}`, `Prazo em ${a.dueDate?.toLocaleDateString('pt-BR')}`,
+        `/actions/${a.id}?vence=${day(a.dueDate)}`);
+      if (sent) created.push(a.id);
+    }
+
+    // 3. Indicador cujo ÚLTIMO resultado está vermelho — uma vez por período.
+    const latest = await this.prisma.indicatorResult.findMany({
+      where: { indicator: { companyId, deletedAt: null, status: 'ACTIVE' } },
       distinct: ['indicatorId'],
       orderBy: { periodDate: 'desc' },
-      include: { indicator: { select: { id: true, name: true, responsibleUserId: true } } },
-      take: 30,
+      select: { periodRef: true, light: true, indicator: { select: { id: true, name: true, responsibleUserId: true } } },
     });
-    for (const r of reds) {
+    for (const r of latest.filter((row) => row.light === 'RED').slice(0, 100)) {
       const uid = r.indicator.responsibleUserId;
       if (!uid) continue;
-      const exists = await this.prisma.notification.findFirst({
+      const sent = await this.notifyOnce(companyId, uid, NotificationKind.INDICATOR_OFF_TARGET,
+        `Indicador crítico: ${r.indicator.name}`, `Fora da meta no período ${r.periodRef}`,
+        `/indicators/${r.indicator.id}?periodRef=${r.periodRef}`, `/indicators/${r.indicator.id}`);
+      if (sent) created.push(r.indicator.id);
+    }
+
+    // 4. Resultado pendente do mês anterior (a partir do 3º dia), para quem alimenta.
+    const { day: today } = saoPauloParts(now);
+    const periodRef = previousMonthRef(now);
+    const monthClosed = await this.prisma.closedMonth.findFirst({
+      where: { companyId, periodRef, deletedAt: null, reopenedAt: null },
+      select: { id: true },
+    });
+    if (today >= 3 && !monthClosed) {
+      const pending = await this.prisma.indicator.findMany({
         where: {
-          companyId,
-          userId: uid,
-          kind: NotificationKind.INDICATOR_OFF_TARGET,
-          link: `/indicators/${r.indicator.id}`,
-          readAt: null,
+          companyId, deletedAt: null, status: 'ACTIVE', periodicity: 'MONTHLY', feedKind: 'MANUAL',
+          OR: [{ feederUserId: { not: null } }, { responsibleUserId: { not: null } }],
+          results: { none: { periodRef, status: { in: ['FILLED', 'APPROVED'] } } },
         },
+        select: { id: true, name: true, feederUserId: true, responsibleUserId: true, createdAt: true },
+        take: 300,
       });
-      if (exists) continue;
-      await this.create(
-        companyId,
-        uid,
-        NotificationKind.INDICATOR_OFF_TARGET,
-        `Indicador crítico: ${r.indicator.name}`,
-        `Fora da meta no período ${r.periodRef}`,
-        `/indicators/${r.indicator.id}`,
-      );
-      created.push(r.indicator.id);
+      const [year, month] = periodRef.split('-').map(Number);
+      const periodEnd = new Date(Date.UTC(month === 12 ? year + 1 : year, month === 12 ? 0 : month, 1, 3));
+      for (const ind of pending.filter((row) => row.createdAt < periodEnd)) {
+        const uid = ind.feederUserId ?? ind.responsibleUserId;
+        if (!uid) continue;
+        const sent = await this.notifyOnce(companyId, uid, NotificationKind.PENDING_RESULT,
+          `Resultado pendente: ${ind.name}`, `Lance o resultado de ${monthLabel(periodRef)} para fechar o ciclo.`,
+          `/indicators/${ind.id}?launch=${periodRef}`);
+        if (sent) created.push(ind.id);
+      }
+    }
+
+    // 5. Projeto com término vencido e não concluído — avisa o gerente, uma vez por data.
+    const lateProjects = await this.prisma.project.findMany({
+      where: { companyId, deletedAt: null, endsAt: { lt: now }, status: { in: ['PLANNED', 'IN_PROGRESS', 'ON_HOLD'] }, managerId: { not: null } },
+      select: { id: true, name: true, endsAt: true, managerId: true },
+      take: 100,
+    });
+    for (const project of lateProjects) {
+      const sent = await this.notifyOnce(companyId, project.managerId!, NotificationKind.PROJECT_LATE,
+        `Projeto atrasado: ${project.name}`, `Término previsto em ${project.endsAt?.toLocaleDateString('pt-BR')} e o projeto não foi concluído.`,
+        `/projects/${project.id}?atraso=${day(project.endsAt)}`);
+      if (sent) created.push(project.id);
+    }
+
+    // 6. Desvio crítico ainda sem plano de ação — avisa o responsável uma vez.
+    const criticalDeviations = await this.prisma.deviation.findMany({
+      where: {
+        companyId, deletedAt: null, severity: 'CRITICAL', responsibleUserId: { not: null },
+        status: { in: ['OPEN', 'IN_ANALYSIS', 'WAITING_ACTION'] },
+        actions: { none: { deletedAt: null } },
+      },
+      select: { id: true, number: true, title: true, responsibleUserId: true },
+      take: 100,
+    });
+    for (const deviation of criticalDeviations) {
+      const sent = await this.notifyOnce(companyId, deviation.responsibleUserId!, NotificationKind.DEVIATION_CRITICAL,
+        `Desvio crítico sem plano: #${deviation.number}`, deviation.title,
+        `/deviations/${deviation.id}?critico=1`);
+      if (sent) created.push(deviation.id);
     }
 
     if (!isProductRouteActive('/nonconformities')) return { generated: created.length };

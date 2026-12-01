@@ -65,8 +65,10 @@ export class IndicatorsController {
 
   @Get(':id/series')
   @RequirePermissions('indicators:view')
-  series(@Param('id') id: string, @Query('points') points?: string) {
-    return this.service.series(id, points ? parseInt(points, 10) : 12);
+  async series(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Query('points') points?: string) {
+    await this.service.assertReadable(id, me);
+    const count = Math.min(60, Math.max(1, parseInt(points ?? '12', 10) || 12));
+    return this.service.series(id, count);
   }
 
   @Get(':id/targets')
@@ -177,28 +179,35 @@ export class IndicatorsController {
 
   @Get(':id/children')
   @RequirePermissions('indicators:view')
-  children(@Param('id') id: string) {
+  async children(@CurrentUser() me: AuthPayload, @Param('id') id: string) {
+    await this.service.assertReadable(id, me);
     return this.service.listChildren(id);
   }
 
   @Post(':id/children')
   @RequirePermissions('indicators:update')
-  addChild(
+  async addChild(
+    @CurrentUser() me: AuthPayload,
     @Param('id') id: string,
     @Body() body: { childId: string; kind?: string; weight?: number },
   ) {
+    await this.service.assertWritable(id, me);
+    await this.service.assertReadable(body.childId, me);
     return this.service.addRelation(id, body.childId, body.kind ?? 'POSITIVE', body.weight ?? 1);
   }
 
   @Delete(':id/children/:childId')
   @RequirePermissions('indicators:update')
-  removeChild(@Param('id') id: string, @Param('childId') childId: string) {
+  async removeChild(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Param('childId') childId: string) {
+    await this.service.assertWritable(id, me);
     return this.service.removeRelation(id, childId);
   }
 
   @Get(':id/impact')
   @RequirePermissions('indicators:view')
-  impact(@Param('id') id: string, @Query('depth') depth?: string) {
-    return this.service.simulateImpact(id, depth ? parseInt(depth, 10) : 4);
+  async impact(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Query('depth') depth?: string) {
+    await this.service.assertReadable(id, me);
+    // Profundidade limitada: a árvore pode ser grande e a busca é recursiva.
+    return this.service.simulateImpact(id, Math.min(6, Math.max(1, parseInt(depth ?? '4', 10) || 4)));
   }
 }

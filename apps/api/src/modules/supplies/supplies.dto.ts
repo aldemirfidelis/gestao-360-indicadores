@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-const id = z.string().uuid();
+const id = z.guid();
 const text = (min = 1, max = 500) => z.string().trim().min(min).max(max);
 const optionalText = (max = 1000) => z.string().trim().max(max).optional().nullable();
 const decimal = z.union([z.number(), z.string().trim()]).refine((value) => Number.isFinite(Number(value)), 'Número inválido');

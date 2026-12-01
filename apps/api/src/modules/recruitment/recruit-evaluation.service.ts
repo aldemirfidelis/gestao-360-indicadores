@@ -479,7 +479,7 @@ export class RecruitEvaluationService {
       const buffer = await this.storage.readBinary(doc.storageKey);
       if (doc.mimeType === DOCX_MIME) {
         const extracted = await mammoth.extractRawText({ buffer });
-        const extractedText = extracted.value.replace(/\u0000/g, '').trim().slice(0, MAX_RESUME_TEXT_CHARS);
+        const extractedText = extracted.value.replaceAll('\0', '').trim().slice(0, MAX_RESUME_TEXT_CHARS);
         return extractedText ? { kind: 'text', text: extractedText } : null;
       }
       return { kind: 'document', mimeType: doc.mimeType, base64: buffer.toString('base64') };

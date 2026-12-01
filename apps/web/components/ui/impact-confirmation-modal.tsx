@@ -24,6 +24,9 @@ interface ImpactConfirmationModalProps {
 
 interface SimulatedImpact {
   affectedEntityType: string;
+  /** Rótulos e responsável vindos do motor 360 (versões novas da API). */
+  affectedTypeLabel?: string;
+  affectedResponsibleId?: string | null;
   affectedEntityId: string;
   affectedName: string;
   affectedCode: string | null;
@@ -83,9 +86,10 @@ export const ImpactConfirmationModal: React.FC<ImpactConfirmationModalProps> = (
         config[key] = {
           requiresReview: imp.isMandatory || imp.impactLevel === 'CRITICAL' || imp.impactLevel === 'HIGH',
           requiresTask: imp.impactLevel === 'CRITICAL',
-          responsibleUserId: '',
+          // Quem responde pelo registro afetado é o revisor natural da pendência.
+          responsibleUserId: imp.affectedResponsibleId ?? '',
           dueDate: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0], // 7 dias de prazo
-          recommendedAction: `Adequar ${imp.affectedEntityType.toLowerCase()} devido à alteração de ${entityType.toLowerCase()}`,
+          recommendedAction: `Revisar ${(imp.affectedTypeLabel ?? 'o registro').toLowerCase()} por causa da mudança registrada`,
         };
       });
       setItemsConfig(config);
@@ -180,7 +184,7 @@ export const ImpactConfirmationModal: React.FC<ImpactConfirmationModalProps> = (
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <Badge variant="outline" className="text-[9px] uppercase px-1 py-0">{imp.affectedEntityType}</Badge>
+                          <Badge variant="outline" className="text-[10px] px-1 py-0">{imp.affectedTypeLabel ?? imp.affectedEntityType}</Badge>
                           <span className="font-semibold text-foreground">{imp.affectedName}</span>
                           {imp.isMandatory && <Badge className="bg-rose-500 text-white text-[9px] px-1 py-0">Obrigatório</Badge>}
                         </div>

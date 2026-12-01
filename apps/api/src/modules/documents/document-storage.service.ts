@@ -82,7 +82,7 @@ export class DocumentStorageService {
     const safeName = sanitizeFileName(fileName);
     if (this.provider === 'DATABASE') {
       const blob = await this.prisma.documentBlob.create({
-        data: { companyId, sha256: hash, sizeBytes: content.length, mimeType, data: content },
+        data: { companyId, sha256: hash, sizeBytes: content.length, mimeType, data: new Uint8Array(content) },
         select: { id: true },
       });
       return {

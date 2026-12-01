@@ -169,7 +169,7 @@ export class PayrollService {
     const body = lines.map((line) =>
       [csv(line.name), csv(line.email), csv(line.payrollCode), csv(line.eventKey), csv(line.unit), String(line.quantity).replace('.', ',')].join(';'),
     );
-    return `﻿${[header, ...body].join('\r\n')}\r\n`;
+    return `\uFEFF${[header, ...body].join('\r\n')}\r\n`;
   }
 
   private toTxt(lines: Array<{ userId: string; payrollCode: string; quantity: number; unit: string }>): string {

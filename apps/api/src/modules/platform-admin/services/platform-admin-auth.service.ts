@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcryptjs';
 import { createHash, randomBytes } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { requireSecret } from '../../../common/env';
+import { jwtExpiresIn, requireSecret } from '../../../common/env';
 import { swallow } from '../../../common/logging/swallow';
 
 @Injectable()
@@ -128,7 +128,7 @@ export class PlatformAdminAuthService {
       { ...payload, kind: 'platform-admin' },
       {
         secret: requireSecret('JWT_ACCESS_SECRET'),
-        expiresIn: process.env.PLATFORM_ADMIN_ACCESS_TTL ?? process.env.JWT_ACCESS_TTL ?? '15m',
+        expiresIn: jwtExpiresIn(process.env.PLATFORM_ADMIN_ACCESS_TTL ?? process.env.JWT_ACCESS_TTL ?? '15m'),
       },
     );
   }

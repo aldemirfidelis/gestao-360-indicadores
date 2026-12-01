@@ -1,738 +1,566 @@
 'use client';
 
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { useQuery, useMutation } from '@tanstack/react-query';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  Network, Copy, ExternalLink, X, Search, ChevronDown, Plus, Trash2,
-  AlertTriangle, Calendar, ScrollText, Users, CheckCircle2, Clock,
-  FileSpreadsheet, ShieldAlert, BookOpen, GraduationCap, ClipboardList,
-  History, Building2, HelpCircle, Loader2
+  ArrowLeft,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  FileSpreadsheet,
+  Loader2,
+  Lock,
+  Network,
+  Plus,
+  Search,
+  Trash2,
+  X,
 } from 'lucide-react';
+import {
+  CRITICALITY_360_LABELS,
+  ENTITY_360,
+  ENTITY_360_TYPES,
+  RELATION_360_TYPES,
+  isEntity360Active,
+  type Criticality360,
+  type Entity360Type,
+  type Tone360,
+} from '@g360/shared';
 import { useVision360 } from './vision360-context';
-import { api, getAccessToken } from '@/lib/api';
+import { ApiError, api, downloadFile } from '@/lib/api';
 import { Button } from './button';
 import { Input } from './input';
-import { Badge } from './badge';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from './dialog';
-import { StatusLight } from './status-light';
 import { Label } from './label';
 import { Textarea } from './textarea';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from './dialog';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from './sheet';
+import { ConfirmDialog } from '@/components/platform/confirm-dialog';
+import { TonePill } from '@/components/connected/tone-pill';
+import { cn } from '@/lib/utils';
 
-interface Vision360Data {
-  summary: {
-    id: string;
-    type: string;
-    name: string;
-    code: string | null;
-    status: string;
-    responsibleName: string | null;
-    responsibleId: string | null;
-    orgNodeName: string | null;
-    orgNodeId: string | null;
-    updatedAt: string | null;
-  };
-  breadcrumbs: {
-    entityType: string;
-    entityId: string;
-    label: string;
-    type?: string;
-  }[];
-  relationships: {
-    id: string;
-    targetId: string;
-    targetType: string;
-    targetName: string;
-    targetCode: string | null;
-    targetStatus: string;
-    targetResponsible: string | null;
-    relationshipType: string;
-    direction: 'DIRECT' | 'INDIRECT';
-    criticality: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'INFO';
-    isMandatory: boolean;
-    originType: 'AUTOMATIC' | 'MANUAL';
-  }[];
-}
-
-interface EntitySearchResult {
+interface Node360 {
+  type: Entity360Type;
+  typeLabel: string;
   id: string;
   name: string;
   code: string | null;
-  status: string;
+  status: string | null;
+  statusLabel: string;
+  tone: Tone360;
+  responsibleName: string | null;
+  areaName: string | null;
+  href: string | null;
+  updatedAt: string | null;
 }
 
-/** Mapeia tipo de entidade → rota do Next.js */
-function getEntityRoute(type: string, id: string): { url: string; hasDetail: boolean } {
-  const t = (type ?? '').toUpperCase();
-  const detail: Record<string, string> = {
-    INDICATOR: `/indicators/${id}`,
-    ACTION_PLAN: `/actions/${id}`,
-    MEETING: `/meetings/${id}`,
-    PROJECT: `/projects/${id}`,
-    DEVIATION: `/deviations/${id}`,
-    DOCUMENT: `/documents/${id}`,
-  };
-  const list: Record<string, string> = {
-    PROCESS: '/processes',
-    RISK: '/risks',
-    RISK_REGISTER: '/risks',
-    NON_CONFORMITY: '/nonconformities',
-    AUDIT: '/audits',
-    ORG_NODE: '/org',
-    SECTOR: '/org',
-    AREA: '/org',
-    FORM: '/forms',
-    MEETING: '/meetings',
-    PROJECT: '/projects/cronograma',
-  };
-  if (detail[t]) return { url: detail[t], hasDetail: true };
-  if (list[t]) return { url: list[t], hasDetail: false };
-  return { url: `/${t.toLowerCase()}s/${id}`, hasDetail: true };
+interface Edge360 extends Node360 {
+  linkId: string;
+  origin: 'AUTOMATIC' | 'MANUAL';
+  relationLabel: string;
+  criticality: Criticality360;
+  criticalityLabel: string;
+  mandatory: boolean;
+  restricted: boolean;
+  notes: string | null;
 }
 
-const SECTION_KEYS = [
-  'origem', 'vínculos', 'dependencias', 'impactos', 'registrosImpactados',
-  'responsáveis', 'indicadores', 'riscos', 'auditorias', 'documentos',
-  'requisitos', 'treinamentos', 'formulários', 'reuniões', 'ações', 'histórico'
-];
+interface Links360 {
+  summary: Node360;
+  breadcrumbs: Array<{ type: string; id: string; label: string; href: string | null }>;
+  groups: Array<{ type: Entity360Type; label: string; items: Edge360[]; truncated: boolean }>;
+  totals: { all: number; automatic: number; manual: number; restricted: number; critical: number };
+  permissions: { canManageLinks: boolean; canSimulate: boolean };
+}
 
-const RELATIONSHIP_TYPES = [
-  { value: 'pertence_a', label: 'Pertence a' },
-  { value: 'depende_de', label: 'Depende de' },
-  { value: 'impacta', label: 'Impacta' },
-  { value: 'originou', label: 'Originou' },
-  { value: 'trata', label: 'Trata / Endereça' },
-  { value: 'monitora', label: 'Monitora' },
-  { value: 'atende', label: 'Atende / Cumpre' },
-  { value: 'controlado_por', label: 'É controlado por' },
-  { value: 'suporta', label: 'Suporta / Habilita' },
-  { value: 'referencia', label: 'Referência' },
-  { value: 'utiliza_documento', label: 'Utiliza documento' },
-  { value: 'exige_treinamento', label: 'Exige treinamento' },
-  { value: 'discussao_reuniao', label: 'Discutido em Reunião' },
-];
+interface SearchResult {
+  id: string;
+  name: string;
+  code: string | null;
+  statusLabel: string;
+  tone: Tone360;
+  areaName: string | null;
+}
 
-export const Vision360Sidebar: React.FC = () => {
+type Filter = 'ALL' | 'CRITICAL' | 'MANUAL';
+
+const LINKABLE_TYPES = ENTITY_360_TYPES.filter((type) => isEntity360Active(type) && type !== 'TREATMENT');
+const EMPTY_LINK = { targetEntityType: 'INDICATOR' as Entity360Type, targetEntityId: '', targetName: '', relationshipType: 'referencia', criticality: 'MEDIUM' as Criticality360, isMandatory: false, notes: '' };
+
+export function Vision360Sidebar() {
   const { isOpen, entityType, entityId, historyStack, close, navigateTo, goBack } = useVision360();
-  const [searchTerm, setSearchTerm] = useState('');
-  const [activeFilter, setActiveFilter] = useState('ALL');
-  const [openSections, setOpenSections] = useState<Record<string, boolean>>({ origem: true, vinculos: true });
-  const [linkModalOpen, setLinkModalOpen] = useState(false);
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const [term, setTerm] = useState('');
+  const [filter, setFilter] = useState<Filter>('ALL');
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [removing, setRemoving] = useState<Edge360 | null>(null);
+  const [exporting, setExporting] = useState(false);
 
-  // Form para novo vínculo manual
-  const [newLink, setNewLink] = useState({
-    targetEntityType: 'INDICATOR',
-    targetEntityId: '',
-    targetEntityName: '',
-    relationshipType: 'pertence_a',
-    criticality: 'MEDIUM',
-    isMandatory: false,
-    notes: ''
+  const queryKey = ['vision360-links', entityType, entityId];
+  const links = useQuery<Links360, ApiError>({
+    queryKey,
+    queryFn: () => api<Links360>(`/vision360/links?type=${encodeURIComponent(entityType ?? '')}&id=${encodeURIComponent(entityId ?? '')}`),
+    enabled: isOpen && Boolean(entityType && entityId),
+    retry: (count, error) => count < 1 && !(error instanceof ApiError && [400, 403, 404].includes(error.status)),
   });
-
-  // Busca de entidade no modal
-  const [entitySearch, setEntitySearch] = useState('');
-  const [entitySearchDebounced, setEntitySearchDebounced] = useState('');
+  const data = links.data;
 
   useEffect(() => {
-    const t = setTimeout(() => setEntitySearchDebounced(entitySearch), 300);
-    return () => clearTimeout(t);
-  }, [entitySearch]);
-
-  // Reseta busca ao trocar tipo
-  useEffect(() => {
-    setEntitySearch('');
-    setEntitySearchDebounced('');
-    setNewLink((prev) => ({ ...prev, targetEntityId: '', targetEntityName: '' }));
-  }, [newLink.targetEntityType]);
-
-  const { data: searchResults, isFetching: searchLoading } = useQuery<EntitySearchResult[]>({
-    queryKey: ['vision360-search', newLink.targetEntityType, entitySearchDebounced],
-    queryFn: () =>
-      api<EntitySearchResult[]>(
-        `/vision360/search?type=${newLink.targetEntityType}&q=${encodeURIComponent(entitySearchDebounced)}`
-      ),
-    enabled: linkModalOpen,
-    staleTime: 10_000,
-  });
-
-  const { data, isLoading, refetch } = useQuery<Vision360Data>({
-    queryKey: ['vision360-links', entityType, entityId],
-    queryFn: () => api<Vision360Data>(`/vision360/links?type=${entityType}&id=${entityId}`),
-    enabled: isOpen && !!entityType && !!entityId,
-  });
-
-  const addLinkMutation = useMutation({
-    mutationFn: (body: any) => api('/vision360/links', { method: 'POST', json: body }),
-    onSuccess: () => {
-      toast.success('Vínculo criado com sucesso!');
-      setLinkModalOpen(false);
-      refetch();
-    },
-    onError: (err: any) => {
-      toast.error(err.message || 'Erro ao criar vínculo');
-    }
-  });
-
-  const removeLinkMutation = useMutation({
-    mutationFn: (linkId: string) => api(`/vision360/links/${linkId}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      toast.success('Vínculo removido com sucesso!');
-      refetch();
-    },
-    onError: (err: any) => {
-      toast.error(err.message || 'Erro ao remover vínculo');
-    }
-  });
-
-  const toggleSection = (section: string) => {
-    setOpenSections((prev) => ({ ...prev, [section]: !prev[section] }));
-  };
-
-  const copyDirectLink = () => {
-    if (!data) return;
-    const { url } = getEntityRoute(data.summary.type, data.summary.id);
-    const fullUrl = `${window.location.origin}${url}`;
-    navigator.clipboard.writeText(fullUrl);
-    toast.success('Link copiado para a área de transferência!');
-  };
-
-  const openFullPage = () => {
-    if (!data) return;
-    const { url } = getEntityRoute(data.summary.type, data.summary.id);
-    window.location.href = url;
-  };
-
-  const downloadXlsxReport = useCallback(async () => {
-    if (!entityType || !entityId) return;
-    try {
-      const token = getAccessToken();
-      const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api';
-      const res = await fetch(
-        `${apiUrl}/vision360/export-xlsx?type=${entityType}&id=${entityId}`,
-        { headers: token ? { authorization: `Bearer ${token}` } : {} }
-      );
-      if (!res.ok) {
-        toast.error('Erro ao gerar planilha');
-        return;
-      }
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `visao360-${entityType.toLowerCase()}-${entityId.slice(0, 8)}.xlsx`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-    } catch {
-      toast.error('Erro ao baixar planilha');
-    }
+    setTerm('');
+    setFilter('ALL');
   }, [entityType, entityId]);
 
-  // Filtragem e Pesquisa de Vínculos
-  const filteredRelationships = useMemo(() => {
+  const removeLink = useMutation({
+    mutationFn: (linkId: string) => api(`/vision360/links/${linkId}`, { method: 'DELETE' }),
+    onSuccess: () => {
+      toast.success('Vínculo removido.');
+      void queryClient.invalidateQueries({ queryKey: ['vision360-links'] });
+    },
+    onError: (error: Error) => toast.error(error.message || 'Não foi possível remover o vínculo.'),
+  });
+
+  const groups = useMemo(() => {
     if (!data) return [];
-    return data.relationships.filter((rel) => {
-      const matchesSearch =
-        rel.targetName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        (rel.targetCode && rel.targetCode.toLowerCase().includes(searchTerm.toLowerCase()));
+    const needle = term.trim().toLowerCase();
+    return data.groups
+      .map((group) => ({
+        ...group,
+        items: group.items.filter((item) => {
+          if (filter === 'CRITICAL' && !(item.criticality === 'CRITICAL' || item.criticality === 'HIGH')) return false;
+          if (filter === 'MANUAL' && item.origin !== 'MANUAL') return false;
+          if (!needle) return true;
+          return [item.name, item.code, item.relationLabel, item.responsibleName].some((value) => value?.toLowerCase().includes(needle));
+        }),
+      }))
+      .filter((group) => group.items.length > 0);
+  }, [data, term, filter]);
 
-      if (!matchesSearch) return false;
+  function openRecord(href: string | null) {
+    if (!href) return;
+    close();
+    router.push(href);
+  }
 
-      if (activeFilter === 'ALL') return true;
-      if (activeFilter === 'DIRECT') return rel.direction === 'DIRECT';
-      if (activeFilter === 'DEPENDENCIES') return rel.relationshipType.includes('depende_de') || rel.isMandatory;
-      if (activeFilter === 'IMPACTS') return rel.relationshipType.includes('impacta') || rel.relationshipType.includes('consequencia');
-      if (activeFilter === 'CRITICAL') return rel.criticality === 'CRITICAL' || rel.criticality === 'HIGH';
-      if (activeFilter === 'RISKS') return rel.targetType === 'RISK' || rel.targetType === 'RISK_REGISTER';
-      if (activeFilter === 'DOCUMENTS') return rel.targetType === 'DOCUMENT';
-      if (activeFilter === 'ACTIONS') return rel.targetType === 'ACTION_PLAN';
+  async function copyLink() {
+    if (!data?.summary.href) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${data.summary.href}`);
+      toast.success('Link copiado.');
+    } catch {
+      toast.error('Não foi possível copiar o link neste navegador.');
+    }
+  }
 
-      return true;
-    });
-  }, [data, searchTerm, activeFilter]);
+  async function exportSheet() {
+    if (!entityType || !entityId) return;
+    setExporting(true);
+    try {
+      await downloadFile(
+        `/vision360/export-xlsx?type=${encodeURIComponent(entityType)}&id=${encodeURIComponent(entityId)}`,
+        `visao-360-${entityType.toLowerCase()}-${entityId.slice(0, 8)}.xlsx`,
+      );
+    } catch (error) {
+      toast.error((error as Error).message || 'Não foi possível gerar a planilha.');
+    } finally {
+      setExporting(false);
+    }
+  }
 
-  const selectEntity = (item: EntitySearchResult) => {
-    setNewLink((prev) => ({ ...prev, targetEntityId: item.id, targetEntityName: item.name }));
-    setEntitySearch('');
-  };
-
-  const clearSelectedEntity = () => {
-    setNewLink((prev) => ({ ...prev, targetEntityId: '', targetEntityName: '' }));
-  };
-
-  if (!isOpen) return null;
+  const errorMessage =
+    links.error instanceof ApiError
+      ? links.error.status === 403
+        ? 'Você não tem acesso a este registro.'
+        : links.error.status === 404
+          ? 'Registro não encontrado ou módulo indisponível.'
+          : links.error.message
+      : links.error
+        ? 'Não foi possível carregar a Visão 360°.'
+        : null;
 
   return (
     <>
-      <div className="fixed inset-y-0 right-0 z-40 flex w-full max-w-[460px] flex-col border-l border-border bg-background/95 shadow-2xl backdrop-blur-md transition-all duration-300">
-
-        {/* Cabeçalho Fixo */}
-        <div className="sticky top-0 z-10 border-b border-border bg-card/65 p-4 shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Network className="h-5 w-5 text-primary" />
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-muted-foreground">
-                Visão 360° do Registro
-              </h2>
-            </div>
-            <div className="flex items-center gap-1">
+      <Sheet open={isOpen} onOpenChange={(open) => !open && close()}>
+        <SheetContent size="lg" className="p-0" aria-describedby="vision360-description">
+          <div className="border-b border-border/70 bg-card/70 px-5 pb-4 pt-4">
+            <div className="flex items-center gap-2 pr-8">
               {historyStack.length > 1 && (
-                <Button variant="ghost" size="sm" className="h-7 text-xs px-2" onClick={goBack}>
-                  Voltar ({historyStack.length - 1})
+                <Button variant="ghost" size="sm" className="h-8 gap-1 px-2" onClick={goBack}>
+                  <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Voltar
                 </Button>
               )}
-              <Button variant="ghost" size="icon" className="h-8 w-8" onClick={close}>
-                <X className="h-4 w-4" />
-              </Button>
+              <Network className="h-4 w-4 text-primary" aria-hidden="true" />
+              <SheetTitle className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Visão 360° do registro</SheetTitle>
             </div>
-          </div>
+            <SheetDescription id="vision360-description" className="sr-only">
+              Tudo o que está ligado ao registro: origem, desdobramentos, responsáveis e situação.
+            </SheetDescription>
 
-          {isLoading && (
-            <div className="mt-4 animate-pulse space-y-2">
-              <div className="h-4 w-2/3 rounded bg-muted" />
-              <div className="h-3 w-1/2 rounded bg-muted" />
-            </div>
-          )}
+            {links.isLoading && (
+              <div className="mt-4 space-y-2" aria-busy="true">
+                <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
+                <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
+              </div>
+            )}
+            {errorMessage && <p className="mt-4 rounded-md border border-status-red/30 bg-status-red/5 p-3 text-sm text-status-red">{errorMessage}</p>}
+
+            {data && (
+              <div className="mt-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">{data.summary.typeLabel}</span>
+                  {data.summary.code && <span className="font-mono text-xs text-muted-foreground">{data.summary.code}</span>}
+                  <TonePill tone={data.summary.tone} label={data.summary.statusLabel} />
+                </div>
+                <h3 className="text-lg font-semibold leading-snug text-foreground">{data.summary.name}</h3>
+                <dl className="grid grid-cols-1 gap-1 text-xs text-muted-foreground sm:grid-cols-2">
+                  <div>
+                    <dt className="inline">Responsável: </dt>
+                    <dd className="inline font-medium text-foreground">{data.summary.responsibleName ?? 'Sem responsável'}</dd>
+                  </div>
+                  <div>
+                    <dt className="inline">Área: </dt>
+                    <dd className="inline font-medium text-foreground">{data.summary.areaName ?? 'Empresa'}</dd>
+                  </div>
+                </dl>
+                {data.breadcrumbs.length > 1 && (
+                  <nav aria-label="Caminho na estrutura" className="flex flex-wrap items-center gap-1 text-xs">
+                    {data.breadcrumbs.map((crumb, index) => (
+                      <span key={`${crumb.type}-${crumb.id}`} className="inline-flex items-center gap-1">
+                        {index > 0 && <span aria-hidden="true" className="text-muted-foreground/50">›</span>}
+                        {crumb.type === 'ORG_NODE' && !(crumb.id === data.summary.id && data.summary.type === 'ORG_NODE') ? (
+                          <button type="button" className="text-primary hover:underline" onClick={() => navigateTo('ORG_NODE', crumb.id, crumb.label)}>
+                            {crumb.label}
+                          </button>
+                        ) : (
+                          <span className="text-muted-foreground">{crumb.label}</span>
+                        )}
+                      </span>
+                    ))}
+                  </nav>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  {data.summary.href && (
+                    <Button size="sm" className="gap-1.5" onClick={() => openRecord(data.summary.href)}>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Abrir registro
+                    </Button>
+                  )}
+                  <Button size="sm" variant="outline" className="gap-1.5" onClick={copyLink} disabled={!data.summary.href}>
+                    <Copy className="h-3.5 w-3.5" aria-hidden="true" /> Copiar link
+                  </Button>
+                  <Button size="sm" variant="outline" className="gap-1.5" onClick={exportSheet} disabled={exporting}>
+                    {exporting ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" /> : <FileSpreadsheet className="h-3.5 w-3.5" aria-hidden="true" />}
+                    Planilha
+                  </Button>
+                  {data.permissions.canManageLinks && (
+                    <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setLinkOpen(true)}>
+                      <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Vincular
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
 
           {data && (
-            <div className="mt-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Badge variant="outline" className="bg-primary/5 uppercase font-medium">
-                  {data.summary.type}
-                </Badge>
-                {data.summary.code && <Badge variant="secondary">{data.summary.code}</Badge>}
-                <StatusLight light={data.summary.status as any} size="sm" />
-              </div>
-              <h3 className="mt-1.5 text-base font-bold text-foreground leading-tight">
-                {data.summary.name}
-              </h3>
-
-              <div className="mt-2 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
-                <div>Responsável: <strong className="text-foreground">{data.summary.responsibleName ?? 'Sem responsável'}</strong></div>
-                <div>Estrutura: <strong className="text-foreground">{data.summary.orgNodeName ?? 'Empresa Geral'}</strong></div>
-              </div>
-
-              {/* Botões rápidos */}
-              <div className="mt-3 flex items-center gap-1.5 border-t pt-3">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs flex-1 gap-1"
-                  onClick={openFullPage}
-                  title={getEntityRoute(data.summary.type, data.summary.id).hasDetail ? 'Abrir página do registro' : 'Abrir lista da categoria'}
-                >
-                  <ExternalLink className="h-3 w-3" />
-                  {getEntityRoute(data.summary.type, data.summary.id).hasDetail ? 'Acessar Página' : 'Ver na Lista'}
-                </Button>
-                <Button variant="outline" size="sm" className="h-8 text-xs flex-1 gap-1" onClick={copyDirectLink}>
-                  <Copy className="h-3 w-3" /> Copiar Link
-                </Button>
-                <Button variant="outline" size="sm" className="h-8 text-xs flex-1 gap-1" onClick={downloadXlsxReport} title="Exportar para Excel">
-                  <FileSpreadsheet className="h-3 w-3" /> Planilha
-                </Button>
+            <div className="border-b border-border/70 bg-muted/30 px-5 py-3">
+              <p className="mb-2 text-xs text-muted-foreground">
+                {data.totals.all === 0
+                  ? 'Nenhum registro ligado ainda.'
+                  : `${data.totals.all} ${data.totals.all === 1 ? 'registro ligado' : 'registros ligados'} · ${data.totals.critical} de impacto alto · ${data.totals.manual} ${data.totals.manual === 1 ? 'vínculo manual' : 'vínculos manuais'}${data.totals.restricted ? ` · ${data.totals.restricted} com acesso restrito` : ''}`}
+              </p>
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Localizar nos vínculos" className="h-8 pl-8 text-xs" aria-label="Localizar nos vínculos" />
+                </div>
+                <div className="flex gap-1" role="group" aria-label="Filtrar vínculos">
+                  {([['ALL', 'Todos'], ['CRITICAL', 'Impacto alto'], ['MANUAL', 'Manuais']] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      aria-pressed={filter === key}
+                      onClick={() => setFilter(key)}
+                      className={cn(
+                        'rounded-full border px-2.5 py-1 text-[11px] font-semibold transition-colors',
+                        filter === key ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground hover:bg-muted',
+                      )}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
           )}
-        </div>
 
-        {/* Filtros e Barra de Pesquisa */}
-        <div className="border-b border-border bg-muted/40 p-3 space-y-2.5">
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-            <Input
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Localizar vínculos..."
-              className="h-8 pl-8 text-xs placeholder:text-muted-foreground/50"
-            />
+          <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+            {data && groups.length === 0 && (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                {data.totals.all === 0 ? 'Quando este registro for ligado a indicadores, planos, projetos ou processos, eles aparecem aqui.' : 'Nenhum vínculo corresponde ao filtro.'}
+              </p>
+            )}
+            {groups.map((group) => {
+              const isCollapsed = collapsed[group.type] ?? false;
+              const panelId = `v360-group-${group.type}`;
+              return (
+                <section key={group.type} className="overflow-hidden rounded-lg border border-border bg-card">
+                  <button
+                    type="button"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-muted/40"
+                    aria-expanded={!isCollapsed}
+                    aria-controls={panelId}
+                    onClick={() => setCollapsed((current) => ({ ...current, [group.type]: !isCollapsed }))}
+                  >
+                    <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                      {group.label} <span className="font-normal normal-case">({group.items.length})</span>
+                    </span>
+                    <ChevronDown className={cn('h-4 w-4 text-muted-foreground transition-transform', !isCollapsed && 'rotate-180')} aria-hidden="true" />
+                  </button>
+                  {!isCollapsed && (
+                    <ul id={panelId} className="divide-y divide-border/70 border-t border-border/70">
+                      {group.items.map((item) => (
+                        <li key={`${item.linkId}`} className="flex items-start gap-3 px-3 py-2.5">
+                          <div className="min-w-0 flex-1">
+                            {item.restricted ? (
+                              <span className="inline-flex items-center gap-1.5 text-sm text-muted-foreground">
+                                <Lock className="h-3.5 w-3.5" aria-hidden="true" /> {item.name}
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                className="block w-full truncate text-left text-sm font-medium text-foreground hover:text-primary hover:underline"
+                                onClick={() => navigateTo(item.type, item.id, item.name)}
+                                title="Ver os vínculos deste registro"
+                              >
+                                {item.code ? <span className="mr-1 font-mono text-xs text-muted-foreground">{item.code}</span> : null}
+                                {item.name}
+                              </button>
+                            )}
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">
+                              <span className="font-medium text-primary">{item.relationLabel}</span>
+                              {item.responsibleName ? ` · ${item.responsibleName}` : ''}
+                              {item.areaName && item.type !== 'ORG_NODE' ? ` · ${item.areaName}` : ''}
+                              {item.mandatory ? ' · obrigatório' : ''}
+                            </p>
+                            {item.notes && <p className="mt-1 text-[11px] italic text-muted-foreground">{item.notes}</p>}
+                          </div>
+                          <div className="flex shrink-0 flex-col items-end gap-1.5">
+                            {!item.restricted && <TonePill tone={item.tone} label={item.statusLabel} />}
+                            <div className="flex items-center gap-1">
+                              {item.origin === 'MANUAL' && (
+                                <span className="rounded border border-border px-1 text-[10px] font-semibold uppercase text-muted-foreground">Manual</span>
+                              )}
+                              {!item.restricted && item.href && (
+                                <Button variant="ghost" size="icon" className="h-7 w-7" asChild>
+                                  <Link href={item.href} onClick={() => close()} aria-label={`Abrir ${item.typeLabel.toLowerCase()} ${item.name}`}>
+                                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                                  </Link>
+                                </Button>
+                              )}
+                              {!item.restricted && item.origin === 'MANUAL' && data?.permissions.canManageLinks && (
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  className="h-7 w-7 text-destructive hover:bg-destructive/10"
+                                  onClick={() => setRemoving(item)}
+                                  aria-label="Remover vínculo manual"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                </Button>
+                              )}
+                            </div>
+                          </div>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {!isCollapsed && group.truncated && (
+                    <p className="border-t border-border/70 px-3 py-2 text-[11px] text-muted-foreground">Mostrando os 30 mais recentes. A lista completa está no módulo.</p>
+                  )}
+                </section>
+              );
+            })}
           </div>
-          <div className="flex flex-wrap gap-1">
-            {[
-              { key: 'ALL', label: 'Todos' },
-              { key: 'DIRECT', label: 'Vínculos Diretos' },
-              { key: 'DEPENDENCIES', label: 'Dependências' },
-              { key: 'IMPACTS', label: 'Impactos' },
-              { key: 'CRITICAL', label: 'Críticos' },
-              { key: 'RISKS', label: 'Riscos' },
-              { key: 'DOCUMENTS', label: 'Documentos' },
-              { key: 'ACTIONS', label: 'Ações' }
-            ].map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setActiveFilter(f.key)}
-                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition ${
-                  activeFilter === f.key
-                    ? 'bg-primary text-primary-foreground'
-                    : 'bg-card text-muted-foreground hover:bg-muted border border-border/60'
-                }`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        </SheetContent>
+      </Sheet>
 
-        {/* Lista de Blocos Acordeons com Scroll */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3 pb-24">
+      {data && entityType && entityId && (
+        <LinkDialog
+          open={linkOpen}
+          onOpenChange={setLinkOpen}
+          source={{ type: entityType, id: entityId }}
+          onCreated={() => void queryClient.invalidateQueries({ queryKey: ['vision360-links'] })}
+        />
+      )}
 
-          {/* Seção 1: Origem e Contexto */}
-          <div className="rounded-lg border border-border bg-card shadow-sm overflow-hidden">
-            <button
-              onClick={() => toggleSection('origem')}
-              className="flex w-full items-center justify-between p-3 text-left font-semibold text-foreground hover:bg-muted/30"
+      <ConfirmDialog
+        open={Boolean(removing)}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title="Remover vínculo manual?"
+        description={removing ? `O vínculo com "${removing.name}" deixa de aparecer na Visão 360°. Os registros não são alterados.` : undefined}
+        confirmLabel="Remover vínculo"
+        destructive
+        onConfirm={async () => {
+          if (removing) await removeLink.mutateAsync(removing.linkId);
+        }}
+      />
+    </>
+  );
+}
+
+function LinkDialog({
+  open,
+  onOpenChange,
+  source,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  source: { type: string; id: string };
+  onCreated: () => void;
+}) {
+  const [form, setForm] = useState(EMPTY_LINK);
+  const [search, setSearch] = useState('');
+  const [debounced, setDebounced] = useState('');
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebounced(search), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  useEffect(() => {
+    if (!open) {
+      setForm(EMPTY_LINK);
+      setSearch('');
+    }
+  }, [open]);
+
+  const results = useQuery<SearchResult[]>({
+    queryKey: ['vision360-search', form.targetEntityType, debounced],
+    queryFn: () => api<SearchResult[]>(`/vision360/search?type=${form.targetEntityType}&q=${encodeURIComponent(debounced)}`),
+    enabled: open && !form.targetEntityId,
+    staleTime: 10_000,
+  });
+
+  const create = useMutation({
+    mutationFn: () =>
+      api('/vision360/links', {
+        method: 'POST',
+        json: {
+          sourceEntityType: source.type,
+          sourceEntityId: source.id,
+          targetEntityType: form.targetEntityType,
+          targetEntityId: form.targetEntityId,
+          relationshipType: form.relationshipType,
+          criticality: form.criticality,
+          isMandatory: form.isMandatory,
+          notes: form.notes.trim() || null,
+        },
+      }),
+    onSuccess: () => {
+      toast.success('Vínculo criado.');
+      onCreated();
+      onOpenChange(false);
+    },
+    onError: (error: Error) => toast.error(error.message || 'Não foi possível criar o vínculo.'),
+  });
+
+  const selectClass = 'w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>Vincular a outro registro</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <div className="space-y-1.5">
+            <Label htmlFor="v360-type">Tipo de registro</Label>
+            <select
+              id="v360-type"
+              className={selectClass}
+              value={form.targetEntityType}
+              onChange={(event) => setForm({ ...form, targetEntityType: event.target.value as Entity360Type, targetEntityId: '', targetName: '' })}
             >
-              <span className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
-                <Building2 className="h-4 w-4 text-primary" />
-                Origem e Contexto
-              </span>
-              <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${openSections.origem ? 'rotate-180' : ''}`} />
-            </button>
-            {openSections.origem && data && (
-              <div className="border-t border-border bg-muted/10 p-3 space-y-2 text-xs">
-                <div className="font-semibold text-muted-foreground">Caminho de Rastreabilidade (Breadcrumb):</div>
-                <div className="flex flex-wrap items-center gap-1 rounded bg-background p-2 border">
-                  {data.breadcrumbs.map((crumb, idx) => (
-                    <React.Fragment key={`${crumb.entityType}-${crumb.entityId}`}>
-                      {idx > 0 && <span className="text-muted-foreground/50">&rarr;</span>}
-                      <button
-                        onClick={() => navigateTo(crumb.entityType, crumb.entityId, crumb.label)}
-                        className="font-medium text-primary hover:underline"
-                      >
-                        {crumb.label}
-                      </button>
-                    </React.Fragment>
+              {LINKABLE_TYPES.map((type) => (
+                <option key={type} value={type}>{ENTITY_360[type].label}</option>
+              ))}
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="v360-target">Registro</Label>
+            {form.targetEntityId ? (
+              <div className="flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
+                <span className="truncate font-medium">{form.targetName}</span>
+                <button type="button" onClick={() => setForm({ ...form, targetEntityId: '', targetName: '' })} aria-label="Trocar registro" className="text-muted-foreground hover:text-destructive">
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="relative">
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input id="v360-target" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nome ou código" className="pl-8" autoComplete="off" />
+                </div>
+                <div className="max-h-48 overflow-y-auto rounded-md border" role="listbox" aria-label="Resultados">
+                  {results.isFetching && <p className="px-3 py-2 text-xs text-muted-foreground">Buscando…</p>}
+                  {!results.isFetching && (results.data ?? []).length === 0 && <p className="px-3 py-2 text-xs text-muted-foreground">Nenhum registro encontrado.</p>}
+                  {(results.data ?? []).filter((item) => !(item.id === source.id && form.targetEntityType === source.type)).map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      role="option"
+                      aria-selected={false}
+                      className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-sm hover:bg-muted"
+                      onClick={() => setForm({ ...form, targetEntityId: item.id, targetName: item.name })}
+                    >
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium">{item.name}</span>
+                        <span className="block text-[11px] text-muted-foreground">{[item.code, item.areaName].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      <TonePill tone={item.tone} label={item.statusLabel} />
+                    </button>
                   ))}
                 </div>
-                {data.summary.updatedAt && (
-                  <div className="text-[10px] text-muted-foreground mt-2">
-                    Última Atualização: {new Date(data.summary.updatedAt).toLocaleString('pt-BR')}
-                  </div>
-                )}
-              </div>
+              </>
             )}
           </div>
-
-          {/* Seção 2: Vínculos Diretos e Manuais */}
-          <div className="rounded-lg border border-border bg-card shadow-sm overflow-hidden">
-            <button
-              onClick={() => toggleSection('vínculos')}
-              className="flex w-full items-center justify-between p-3 text-left font-semibold text-foreground hover:bg-muted/30"
-            >
-              <span className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
-                <Network className="h-4 w-4 text-primary" />
-                Vínculos ({filteredRelationships.length})
-              </span>
-              <div className="flex items-center gap-2">
-                <Button variant="ghost" size="icon" className="h-6 w-6 text-primary" onClick={(e) => { e.stopPropagation(); setLinkModalOpen(true); }}>
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
-                <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${openSections.vinculos ? 'rotate-180' : ''}`} />
-              </div>
-            </button>
-            {openSections.vinculos && (
-              <div className="border-t border-border bg-muted/10 p-3 space-y-2 text-xs">
-                {filteredRelationships.length === 0 ? (
-                  <div className="text-center py-6 text-muted-foreground">Nenhum vínculo correspondente encontrado.</div>
-                ) : (
-                  <div className="space-y-2">
-                    {filteredRelationships.map((rel) => (
-                      <div key={rel.id} className="relative rounded-lg border bg-background p-2.5 shadow-sm transition hover:border-primary/45">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <span className="inline-flex items-center rounded-md bg-muted px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-muted-foreground">
-                              {rel.targetType}
-                            </span>
-                            {rel.targetCode && <span className="ml-1 text-[10px] font-mono text-muted-foreground">({rel.targetCode})</span>}
-                            <button
-                              onClick={() => navigateTo(rel.targetType, rel.targetId, rel.targetName)}
-                              className="mt-1 block font-semibold text-foreground text-left hover:underline hover:text-primary truncate w-full"
-                            >
-                              {rel.targetName}
-                            </button>
-                            <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-muted-foreground">
-                              <span className="font-semibold capitalize text-primary bg-primary/5 px-1 rounded">
-                                {rel.relationshipType.replace(/_/g, ' ')}
-                              </span>
-                              <span>•</span>
-                              <span>Resp: {rel.targetResponsible ?? '-'}</span>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col items-end gap-1.5">
-                            <StatusLight light={rel.targetStatus as any} />
-                            {rel.originType === 'MANUAL' ? (
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-6 w-6 text-destructive/80 hover:text-destructive hover:bg-destructive/10"
-                                onClick={() => removeLinkMutation.mutate(rel.id)}
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </Button>
-                            ) : (
-                              <Badge variant="outline" className="text-[9px] uppercase font-mono px-1 py-0 bg-secondary/5 font-semibold text-amber-600 border-amber-300">
-                                AUTO
-                              </Badge>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Outros Acordeons (3 a 16) baseados em tipos específicos */}
-          {[
-            { key: 'dependencias', label: 'Dependências e Bloqueios', icon: AlertTriangle, filterType: 'DEPENDENCIES' },
-            { key: 'impactos', label: 'Impactos Estimados', icon: ShieldAlert, filterType: 'IMPACTS' },
-            { key: 'indicadores', label: 'Indicadores Associados', icon: FileSpreadsheet, targetType: 'INDICATOR' },
-            { key: 'riscos', label: 'Riscos e Controles', icon: ShieldAlert, targetType: 'RISK' },
-            { key: 'auditorias', label: 'Auditorias e Conformidade', icon: BookOpen, targetType: 'AUDIT' },
-            { key: 'documentos', label: 'Documentos do GED', icon: ScrollText, targetType: 'DOCUMENT' },
-            { key: 'requisitos', label: 'Requisitos Legais/Normativos', icon: BookOpen, targetType: 'REQUISITO' },
-            { key: 'treinamentos', label: 'Treinamentos e Competências', icon: GraduationCap, targetType: 'TREINAMENTO' },
-            { key: 'formularios', label: 'Formulários e Listas de verificação', icon: ClipboardList, targetType: 'FORM' },
-            { key: 'reunioes', label: 'Decisões em Reuniões', icon: Users, targetType: 'MEETING' },
-            { key: 'acoes', label: 'Planos de Ação e Tarefas', icon: ClipboardList, targetType: 'ACTION_PLAN' },
-            { key: 'historico', label: 'Trilha de Histórico & Auditoria', icon: History, isAudit: true },
-          ].map((sec) => {
-            const items = data ? data.relationships.filter((rel) => {
-              if (sec.targetType) return rel.targetType === sec.targetType || rel.targetType === `${sec.targetType}_REGISTER`;
-              if (sec.filterType === 'DEPENDENCIES') return rel.relationshipType.includes('depende') || rel.isMandatory;
-              if (sec.filterType === 'IMPACTS') return rel.relationshipType.includes('impacta');
-              return false;
-            }) : [];
-
-            if (items.length === 0 && !sec.isAudit) return null;
-
-            return (
-              <div key={sec.key} className="rounded-lg border border-border bg-card shadow-sm overflow-hidden">
-                <button
-                  onClick={() => toggleSection(sec.key)}
-                  className="flex w-full items-center justify-between p-3 text-left font-semibold text-foreground hover:bg-muted/30"
-                >
-                  <span className="flex items-center gap-2 text-xs uppercase tracking-wider text-muted-foreground">
-                    <sec.icon className="h-4 w-4 text-primary" />
-                    {sec.label} ({sec.isAudit ? 'Registros' : items.length})
-                  </span>
-                  <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${openSections[sec.key] ? 'rotate-180' : ''}`} />
-                </button>
-                {openSections[sec.key] && (
-                  <div className="border-t border-border bg-muted/10 p-3 space-y-2 text-xs">
-                    {sec.isAudit ? (
-                      <div className="text-[11px] text-muted-foreground text-center py-4">
-                        Histórico completo disponível na aba Auditoria do registro original.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {items.map((rel) => (
-                          <div key={rel.id} className="flex items-center justify-between gap-2 border-b pb-2 last:border-0 last:pb-0">
-                            <div className="min-w-0">
-                              <button
-                                onClick={() => navigateTo(rel.targetType, rel.targetId, rel.targetName)}
-                                className="font-medium hover:underline hover:text-primary text-foreground text-left block truncate"
-                              >
-                                {rel.targetName}
-                              </button>
-                              <div className="text-[10px] text-muted-foreground">
-                                Relação: <span className="text-primary font-semibold capitalize">{rel.relationshipType.replace(/_/g, ' ')}</span>
-                              </div>
-                            </div>
-                            <div className="shrink-0 flex items-center gap-1.5">
-                              {rel.isMandatory && <span className="rounded bg-rose-600/10 px-1 py-0.5 text-[9px] font-bold uppercase text-rose-600">Obrigatório</span>}
-                              <StatusLight light={rel.targetStatus as any} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Modal: Vincular Registro Manual */}
-      <Dialog open={linkModalOpen} onOpenChange={(open) => {
-        setLinkModalOpen(open);
-        if (!open) {
-          setEntitySearch('');
-          setNewLink({ targetEntityType: 'INDICATOR', targetEntityId: '', targetEntityName: '', relationshipType: 'pertence_a', criticality: 'MEDIUM', isMandatory: false, notes: '' });
-        }
-      }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Vincular Novo Registro</DialogTitle>
-          </DialogHeader>
-          <div className="space-y-4 py-3">
-
-            {/* Tipo de entidade */}
-            <div>
-              <Label>Tipo de Entidade</Label>
-              <select
-                value={newLink.targetEntityType}
-                onChange={(e) => setNewLink((prev) => ({ ...prev, targetEntityType: e.target.value }))}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm shadow-sm"
-              >
-                <option value="INDICATOR">Indicador</option>
-                <option value="PROCESS">Processo</option>
-                <option value="DOCUMENT">Documento</option>
-                <option value="RISK">Risco</option>
-                <option value="NON_CONFORMITY">Não Conformidade</option>
-                <option value="ACTION_PLAN">Plano de Ação</option>
-                <option value="MEETING">Reunião</option>
-                <option value="PROJECT">Projeto</option>
-                <option value="DEVIATION">Desvio</option>
-                <option value="AUDIT">Auditoria</option>
-              </select>
-            </div>
-
-            {/* Busca de entidade — combobox com resultados */}
-            <div>
-              <Label>Registro de Destino</Label>
-              {newLink.targetEntityId ? (
-                /* Entidade já selecionada */
-                <div className="mt-1 flex items-center justify-between rounded-md border bg-muted/30 px-3 py-2 text-sm">
-                  <span className="font-medium text-foreground truncate">{newLink.targetEntityName}</span>
-                  <button
-                    onClick={clearSelectedEntity}
-                    className="ml-2 shrink-0 text-muted-foreground hover:text-destructive"
-                    title="Limpar seleção"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              ) : (
-                /* Campo de busca + lista de resultados */
-                <div className="relative mt-1">
-                  <div className="relative">
-                    <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground/60" />
-                    <Input
-                      value={entitySearch}
-                      onChange={(e) => setEntitySearch(e.target.value)}
-                      placeholder="Buscar por nome ou código..."
-                      className="h-9 pl-8 text-sm"
-                      autoFocus
-                    />
-                    {searchLoading && (
-                      <Loader2 className="absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 animate-spin text-muted-foreground/60" />
-                    )}
-                  </div>
-
-                  {/* Lista de resultados */}
-                  {searchResults && searchResults.length > 0 && (
-                    <div className="mt-1 max-h-48 overflow-y-auto rounded-md border bg-popover shadow-md">
-                      {searchResults.map((item) => (
-                        <button
-                          key={item.id}
-                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted transition-colors"
-                          onClick={() => selectEntity(item)}
-                        >
-                          <div className="min-w-0 flex-1">
-                            <div className="font-medium text-foreground truncate">{item.name}</div>
-                            {item.code && (
-                              <div className="text-[10px] font-mono text-muted-foreground">{item.code}</div>
-                            )}
-                          </div>
-                          <StatusLight light={item.status as any} size="sm" />
-                        </button>
-                      ))}
-                    </div>
-                  )}
-
-                  {searchResults && searchResults.length === 0 && entitySearchDebounced && !searchLoading && (
-                    <div className="mt-1 rounded-md border bg-popover px-3 py-3 text-center text-sm text-muted-foreground">
-                      Nenhum registro encontrado
-                    </div>
-                  )}
-
-                  {!entitySearchDebounced && !searchLoading && (
-                    <p className="mt-1 text-[11px] text-muted-foreground">
-                      Digite para buscar — serão exibidos até 20 resultados.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            {/* Tipo de Relacionamento */}
-            <div>
-              <Label>Tipo de Relacionamento</Label>
-              <select
-                value={newLink.relationshipType}
-                onChange={(e) => setNewLink((prev) => ({ ...prev, relationshipType: e.target.value }))}
-                className="w-full rounded-md border bg-background px-3 py-2 text-sm shadow-sm"
-              >
-                {RELATIONSHIP_TYPES.map((rt) => (
-                  <option key={rt.value} value={rt.value}>{rt.label}</option>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="v360-relation">Tipo de vínculo</Label>
+              <select id="v360-relation" className={selectClass} value={form.relationshipType} onChange={(event) => setForm({ ...form, relationshipType: event.target.value })}>
+                {Object.entries(RELATION_360_TYPES).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
                 ))}
               </select>
             </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <div>
-                <Label>Criticidade</Label>
-                <select
-                  value={newLink.criticality}
-                  onChange={(e) => setNewLink((prev) => ({ ...prev, criticality: e.target.value }))}
-                  className="w-full rounded-md border bg-background px-3 py-2 text-sm shadow-sm"
-                >
-                  <option value="CRITICAL">Crítico</option>
-                  <option value="HIGH">Alto</option>
-                  <option value="MEDIUM">Médio</option>
-                  <option value="LOW">Baixo</option>
-                  <option value="INFO">Informativo</option>
-                </select>
-              </div>
-              <div className="flex items-center gap-2 pt-6">
-                <input
-                  type="checkbox"
-                  id="isMandatory"
-                  checked={newLink.isMandatory}
-                  onChange={(e) => setNewLink((prev) => ({ ...prev, isMandatory: e.target.checked }))}
-                  className="rounded border-gray-300 text-primary focus:ring-primary h-4 w-4"
-                />
-                <Label htmlFor="isMandatory" className="cursor-pointer">Obrigatório?</Label>
-              </div>
-            </div>
-
-            <div>
-              <Label>Observações</Label>
-              <Textarea
-                value={newLink.notes}
-                onChange={(e) => setNewLink((prev) => ({ ...prev, notes: e.target.value }))}
-                placeholder="Descreva observações ou motivo do relacionamento"
-                rows={3}
-              />
+            <div className="space-y-1.5">
+              <Label htmlFor="v360-criticality">Impacto</Label>
+              <select id="v360-criticality" className={selectClass} value={form.criticality} onChange={(event) => setForm({ ...form, criticality: event.target.value as Criticality360 })}>
+                {Object.entries(CRITICALITY_360_LABELS).map(([value, label]) => (
+                  <option key={value} value={value}>{label}</option>
+                ))}
+              </select>
             </div>
           </div>
-          <DialogFooter>
-            <Button variant="ghost" onClick={() => setLinkModalOpen(false)}>Cancelar</Button>
-            <Button
-              disabled={!newLink.targetEntityId || addLinkMutation.isPending}
-              onClick={() => addLinkMutation.mutate({
-                sourceEntityType: entityType,
-                sourceEntityId: entityId,
-                targetEntityType: newLink.targetEntityType,
-                targetEntityId: newLink.targetEntityId,
-                relationshipType: newLink.relationshipType,
-                criticality: newLink.criticality,
-                isMandatory: newLink.isMandatory,
-                notes: newLink.notes,
-              })}
-            >
-              {addLinkMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Vincular'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-    </>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4" checked={form.isMandatory} onChange={(event) => setForm({ ...form, isMandatory: event.target.checked })} />
+            Vínculo obrigatório (a mudança em um exige revisão do outro)
+          </label>
+          <div className="space-y-1.5">
+            <Label htmlFor="v360-notes">Observação</Label>
+            <Textarea id="v360-notes" rows={3} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} placeholder="Por que estes registros estão ligados" />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" onClick={() => onOpenChange(false)}>Cancelar</Button>
+          <Button disabled={!form.targetEntityId || create.isPending} onClick={() => create.mutate()}>
+            {create.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : 'Vincular'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
-};
+}

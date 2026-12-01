@@ -65,7 +65,8 @@ export class AuditInterceptor implements NestInterceptor {
       const path = req.path ?? req.originalUrl ?? '';
       const module = routeModule(path, 'system');
       const entity = routeEntity(path);
-      const entityId = req.params?.id ?? req.params?.indicatorId ?? req.params?.resultId ?? null;
+      const entityParam = req.params?.id ?? req.params?.indicatorId ?? req.params?.resultId;
+      const entityId = typeof entityParam === 'string' ? entityParam : null;
       const payload = {
         path,
         method: req.method,

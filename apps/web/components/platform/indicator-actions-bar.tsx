@@ -7,7 +7,7 @@
  * diálogos compartilhados de `indicator-dialogs` (fonte única do comportamento).
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -127,9 +127,12 @@ function toIndicatorRow(detail: IndicatorDetailPayload): IndicatorRow {
 export function IndicatorActionsBar({
   indicatorId,
   className,
+  autoLaunch = false,
 }: {
   indicatorId: string;
   className?: string;
+  /** Abre o lançamento de resultado assim que o indicador carrega (link do Meu Dia). */
+  autoLaunch?: boolean;
 }) {
   const router = useRouter();
   const qc = useQueryClient();
@@ -183,6 +186,12 @@ export function IndicatorActionsBar({
     () => (detail.data && !detail.data.summary && detail.data.ownerNode ? toIndicatorRow(detail.data) : null),
     [detail.data],
   );
+  const autoLaunchFired = useRef(false);
+  useEffect(() => {
+    if (!autoLaunch || autoLaunchFired.current || !row || !canLaunch) return;
+    autoLaunchFired.current = true;
+    setResultOpen(true);
+  }, [autoLaunch, row, canLaunch]);
 
   const orgNodes = options.data?.orgNodes ?? [];
   const formOrgNodes = useMemo(

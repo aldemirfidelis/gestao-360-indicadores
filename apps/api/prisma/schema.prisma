@@ -4,7 +4,6 @@
 
 generator client {
   provider      = "prisma-client-js"
-  previewFeatures = ["omitApi"]
   // native: para dev local (macOS/Windows/Linux glibc)
   // linux-musl-openssl-3.0.x: para imagens Alpine usadas no Docker/DigitalOcean
   // debian-openssl-3.0.x: para buildpacks DO (caso opte por buildpack)
@@ -972,6 +971,7 @@ model User {
   impactAnalysesCreated    ImpactAnalysis[]       @relation("ImpactAnalysisCreatedBy")
   impactAnalysesApproved   ImpactAnalysis[]       @relation("ImpactAnalysisApprovedBy")
   impactAnalysisItems      ImpactAnalysisItem[]   @relation("ImpactItemResponsible")
+  impactAnalysisItemsResolved ImpactAnalysisItem[] @relation("ImpactItemResolvedBy")
   relationshipAuditLogs    RelationshipAuditLog[] @relation("RelationAuditPerformedBy")
 
   workflowDefinitionsCreated  WorkflowDefinition[]      @relation("WorkflowDefCreatedBy")
@@ -9565,13 +9565,19 @@ model ImpactAnalysisItem {
   requiresTask       Boolean        @default(false)
   responsibleUserId  String?
   responsibleUser    User?          @relation("ImpactItemResponsible", fields: [responsibleUserId], references: [id])
-  status             String         @default("PENDING") // "PENDING", "DONE", "CANCELLED"
+  status             String         @default("PENDING") // "PENDING", "RESOLVED", "CANCELLED" ("DONE" = legado)
   dueDate            DateTime?
+  // Resolução da pendência (Central de Impactos / Meu Dia).
+  resolvedAt         DateTime?
+  resolvedById       String?
+  resolvedBy         User?          @relation("ImpactItemResolvedBy", fields: [resolvedById], references: [id], onDelete: SetNull)
+  resolutionNote     String?
   createdAt          DateTime       @default(now())
 
   @@index([companyId])
   @@index([impactAnalysisId])
   @@index([affectedEntityType, affectedEntityId])
+  @@index([companyId, responsibleUserId, status])
 }
 
 model RelationshipAuditLog {

@@ -18,17 +18,21 @@ describe('granular navigation', () => {
       'Painel Executivo',
       'Árvore Organizacional',
       'Mapa Estratégico',
+      'OKRs',
       'Indicadores',
       'Desvios',
       'Plano de Ação',
-      'Processos',
       'Projetos',
+      'Processos',
       'Documentos',
-      'Ata da Reunião',
-      'Reuniões',
       'Reunião Mensal',
-      'OKRs',
+      'Reuniões',
+      'Ata da Reunião',
+      'Relatórios',
+      'Central de Impactos',
     ]);
+    expect(canAccessRoute(user, '/central-impactos')).toBe(true);
+    expect(canAccessRoute(user, '/reports')).toBe(true);
     expect(sections.every(section => section.flat && section.items.length === 1)).toBe(true);
     expect(canAccessRoute(user, '/documents')).toBe(true);
     expect(canAccessRoute(user, '/risks')).toBe(false);

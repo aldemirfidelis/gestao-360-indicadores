@@ -30,6 +30,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { api } from '@/lib/api';
 import { formatNumber, cn } from '@/lib/utils';
 import { getIndicatorUnitLabel } from '@/lib/labels';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 const TABS = ['overview', 'schedule', 'costs', 'risks', 'team', 'updates'] as const;
 type TabKey = (typeof TABS)[number];
@@ -120,6 +121,7 @@ export default function ProjectDetailPage() {
         description={p.description ?? undefined}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
+            <Vision360Button type="PROJECT" id={p.id} />
             {canEdit ? (
               <NativeSelect
                 aria-label="Status do projeto"

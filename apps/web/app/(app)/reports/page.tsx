@@ -11,10 +11,9 @@ import { SectionCard } from '@/components/platform/section-card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { NativeSelect } from '@/components/ui/select';
-import { api, getAccessToken } from '@/lib/api';
+import { api, downloadFile } from '@/lib/api';
 import { formatDate, formatNumber, formatPercent, periodRefLabel } from '@/lib/utils';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3333/api';
 
 interface Indicator {
   id: string;
@@ -38,7 +37,7 @@ const CSV_REPORTS = [
   { key: 'indicators', label: 'Relatório por indicador', description: 'Catálogo completo com último realizado.', url: '/reports/indicators.csv' },
   { key: 'results', label: 'Histórico de lançamentos', description: 'Realizados, faróis, metas e atingimento.', url: '/reports/results.csv' },
   { key: 'actions', label: 'Planos de ação', description: 'Status, prazos, responsáveis e prioridades.', url: '/reports/actions.csv' },
-  { key: 'deviations', label: 'Não conformidades', description: 'Severidade, planos, prazos e histórico.', url: '/reports/deviations.csv' },
+  { key: 'deviations', label: 'Desvios', description: 'Severidade, planos, prazos e histórico.', url: '/reports/deviations.csv' },
 ];
 
 export default function ReportsPage() {
@@ -55,21 +54,11 @@ export default function ReportsPage() {
 
   const downloadCsv = async (path: string, filename: string) => {
     try {
-      const token = getAccessToken();
-      const res = await fetch(`${API_URL}${path}`, {
-        headers: token ? { authorization: `Bearer ${token}` } : {},
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = filename;
-      a.click();
-      URL.revokeObjectURL(url);
-      toast.success('Baixar iniciado');
-    } catch (e: any) {
-      toast.error(`Falha ao baixar: ${e.message}`);
+      // Download com renovação de sessão: não falha só porque o acesso expirou.
+      await downloadFile(path, filename);
+      toast.success('Download iniciado.');
+    } catch (e) {
+      toast.error(`Falha ao baixar: ${(e as Error).message}`);
     }
   };
 

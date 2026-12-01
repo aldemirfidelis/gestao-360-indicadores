@@ -16,6 +16,8 @@ import { NativeSelect } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { KeyMessageCard, areaKeyMessageQueryKey, useAreaKeyMessage } from '@/components/platform/key-message-card';
 import { ProcessDashboard } from '@/components/processes/process-dashboard';
+import { Area360Panel } from '@/components/connected/area-360-panel';
+import { Vision360Button } from '@/components/connected/vision360-button';
 import { api } from '@/lib/api';
 import { cn, formatNumber } from '@/lib/utils';
 
@@ -169,10 +171,13 @@ export default function VisualizationPage() {
         title="Painel Executivo"
         description="Acompanhe os resultados, as metas e as prioridades da área em uma visão integrada."
         actions={
+        <div className="flex flex-wrap items-center gap-2">
+        <Vision360Button type="ORG_NODE" id={selectedNodeId} label="Visão 360° da área" size="default" />
         <Button type="button" variant="outline" className="gap-2" onClick={exportPanel} disabled={exporting || indicators.isLoading || !selectedNodeId}>
           <Download className="h-4 w-4" />
           {exporting ? 'Exportando...' : 'Exportar imagem'}
         </Button>
+        </div>
         }
       >
         <div className="space-y-4">
@@ -266,6 +271,7 @@ export default function VisualizationPage() {
         </div>
 
         <KeyMessageCard message={conclusion} onEdit={openConclusionEditor} editDisabled={!selectedNodeId} />
+        <Area360Panel ownerNodeId={selectedNodeId} />
         <SecondarySection title="Entender os faróis">
           <div className="grid gap-3 sm:grid-cols-3">
             <ExecutiveReadItem color="bg-status-green" title="Dentro da meta" text="Manter rotina, registrar aprendizado e padronizar boas práticas." />

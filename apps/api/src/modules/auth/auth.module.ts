@@ -9,7 +9,7 @@ import { JwtStrategy } from './jwt.strategy';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { ExclusiveAccessProfileGuard } from '../../common/guards/exclusive-access-profile.guard';
-import { requireSecret } from '../../common/env';
+import { jwtExpiresIn, requireSecret } from '../../common/env';
 import { PublicModule } from '../public/public.module';
 import { ProductScopeGuard } from '../../common/guards/product-scope.guard';
 
@@ -23,7 +23,7 @@ import { ProductScopeGuard } from '../../common/guards/product-scope.guard';
     JwtModule.registerAsync({
       useFactory: () => ({
         secret: requireSecret('JWT_ACCESS_SECRET'),
-        signOptions: { expiresIn: process.env.JWT_ACCESS_TTL ?? '15m' },
+        signOptions: { expiresIn: jwtExpiresIn(process.env.JWT_ACCESS_TTL ?? '15m') },
       }),
     }),
   ],

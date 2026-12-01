@@ -28,12 +28,16 @@ const SOURCE_LABELS: Record<string, string> = {
   COMMUNICATION: 'Comunicação',
   DOCUMENT: 'Documentos',
   DOCUMENT_EDIT_REQUEST: 'Documentos',
+  DEVIATION: 'Desvios',
+  IMPACT_ITEM: 'Central de Impactos',
   FORM: 'Formulários',
   INDICATOR: 'Indicadores',
   MEETING: 'Reuniões',
+  MONTHLY_FOLLOW_UP: 'Reunião Mensal',
   NONCONFORMITY: 'Não Conformidades',
+  OKR_OBJECTIVE: 'OKRs',
   PROCESS: 'Processos',
-  PROJECT: 'Cronogramas',
+  PROJECT: 'Projetos',
   RISK: 'Riscos',
   SECURITY_INCIDENT: 'Segurança Patrimonial',
   WORKFLOW_TASK: 'Automações',
@@ -514,6 +518,7 @@ export class TasksService {
             ...(areaIds.length ? [{ assignedUserId: null, orgNodeId: { in: areaIds } }] : []),
           ],
         };
+    await this.closeResolvedAutomaticTasks(me, boardId, columns);
     const workItems = await this.prisma.workItemIndex.findMany({
       where: {
         companyId: me.companyId,
@@ -605,6 +610,51 @@ export class TasksService {
         update: { entityLabel: item.title, moduleName: sourceModule, url: sourceUrl },
       });
     }
+  }
+
+  /**
+   * Cartão automático cuja pendência não existe mais no índice do Meu Dia foi
+   * resolvido (ou reatribuído) no módulo de origem: vai para a coluna de concluídos.
+   * O índice só remove itens quando todas as fontes responderam, então uma falha
+   * passageira de consulta não fecha cartões por engano.
+   */
+  private async closeResolvedAutomaticTasks(
+    me: AuthPayload,
+    boardId: string,
+    columns: Array<{ id: string; statusKey: string; isDoneColumn: boolean }>,
+  ) {
+    const doneColumn = columns.find((column) => column.isDoneColumn) ?? columns.find((column) => column.statusKey === 'DONE');
+    if (!doneColumn) return;
+    const open = await this.prisma.workspaceTask.findMany({
+      where: { companyId: me.companyId, boardId, isAutomatic: true, isArchived: false, status: { not: 'DONE' }, sourceKey: { startsWith: 'WORK_ITEM:' } },
+      select: { id: true, sourceKey: true, status: true },
+      take: 2000,
+    });
+    if (!open.length) return;
+    const keyOf = (sourceKey: string | null) => (sourceKey ?? '').slice('WORK_ITEM:'.length);
+    const alive = await this.prisma.workItemIndex.findMany({
+      where: { companyId: me.companyId, dedupeKey: { in: open.map((task) => keyOf(task.sourceKey)) } },
+      select: { dedupeKey: true },
+    });
+    const aliveKeys = new Set(alive.map((row) => row.dedupeKey));
+    const resolved = open.filter((task) => !aliveKeys.has(keyOf(task.sourceKey)));
+    if (!resolved.length) return;
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.workspaceTask.updateMany({
+        where: { id: { in: resolved.map((task) => task.id) } },
+        data: { columnId: doneColumn.id, status: 'DONE', completedAt: now },
+      }),
+      this.prisma.taskActivity.createMany({
+        data: resolved.map((task) => ({
+          taskId: task.id,
+          action: 'TASK_RESOLVED_AT_SOURCE',
+          fromValue: task.status,
+          toValue: 'DONE',
+          metadata: { reason: 'Pendência resolvida ou reatribuída no módulo de origem.' },
+        })),
+      }),
+    ]);
   }
 
   private queryFilters(query: TaskBoardQuery): Prisma.WorkspaceTaskWhereInput {
@@ -803,6 +853,31 @@ export class TasksService {
       await this.prisma.workflowTask.updateMany({
         where: { id: task.sourceEntityId, companyId: me.companyId },
         data: status === 'DONE' ? { status: 'DONE', completedAt: new Date() } : { status: 'IN_PROGRESS' },
+      });
+      return;
+    }
+    if (task.automationRuleId === 'PROJECT_MILESTONE' && status === 'DONE') {
+      const milestoneId = task.sourceEntityId;
+      const milestone = await this.prisma.projectMilestone.findFirst({
+        where: { id: milestoneId, done: false, project: { companyId: me.companyId, deletedAt: null, managerId: me.sub } },
+        select: { projectId: true },
+      });
+      if (!milestone) return;
+      await withProjectProgressSnapshot(this.prisma, milestone.projectId, (tx) =>
+        tx.projectMilestone.update({ where: { id: milestoneId }, data: { done: true, completedAt: new Date() } }));
+      return;
+    }
+    if (task.automationRuleId === 'MONTHLY_FOLLOW_UP' && status === 'DONE') {
+      await this.prisma.monthlyMeetingFollowUp.updateMany({
+        where: { id: task.sourceEntityId, ownerUserId: me.sub, status: { in: ['OPEN', 'IN_PROGRESS'] }, meeting: { companyId: me.companyId } },
+        data: { status: 'DONE' },
+      });
+      return;
+    }
+    if (task.automationRuleId === 'IMPACT_ITEM' && status === 'DONE') {
+      await this.prisma.impactAnalysisItem.updateMany({
+        where: { id: task.sourceEntityId, companyId: me.companyId, responsibleUserId: me.sub, status: 'PENDING' },
+        data: { status: 'RESOLVED', resolvedAt: new Date(), resolvedById: me.sub, resolutionNote: 'Concluída pelo quadro de Tarefas.' },
       });
       return;
     }

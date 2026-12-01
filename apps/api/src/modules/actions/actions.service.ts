@@ -16,9 +16,10 @@ import {
   Prisma,
   TraceEntityType,
   TraceEventType,
-  TreatmentStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { assertCompanyRefs, type CompanyRefKind } from '../../common/tenant/company-refs';
+import { findTreatmentFor, syncTreatmentFromActions } from '../treatments/treatment-sync';
 import { TraceabilityService } from '../traceability/traceability.service';
 import { WorkItemEventBus } from '../my-day/work-item-event-bus';
 import { GeminiService } from '../ai/gemini.service';
@@ -203,7 +204,17 @@ export class ActionsService {
   }
 
   async create(input: any, createdById: string) {
+    await assertCompanyRefs(this.prisma, input.companyId, this.refsOf(input));
     const inferred = await this.inferLinks(input);
+    // Plano nascido de um desvio entra na tratativa do mesmo indicador/período.
+    const deviationForTreatment = input.deviationId ?? inferred.deviationId ?? null;
+    if (!input.treatmentId && !inferred.treatmentId && deviationForTreatment) {
+      const dev = await this.prisma.deviation.findFirst({
+        where: { id: deviationForTreatment, companyId: input.companyId },
+        select: { indicatorId: true, periodRef: true },
+      });
+      if (dev) inferred.treatmentId = (await findTreatmentFor(this.prisma, input.companyId, dev.indicatorId, dev.periodRef))?.id ?? null;
+    }
     const ownerNodeId = input.ownerNodeId ?? inferred.ownerNodeId ?? null;
     // Só pode criar plano de ação na própria área (ou área autorizada).
     await this.access.assertCanWrite(createdById, ownerNodeId, 'action_plans', 'create');
@@ -264,6 +275,7 @@ export class ActionsService {
     // Status inicial calculado automaticamente (Rascunho quando ainda não há análise/tarefas).
     await this.recalcProgress(action.id);
     this.workItemBus.markDirty(action.companyId, [action.responsibleUserId], 'action.created');
+    if (action.treatmentId) await syncTreatmentFromActions(this.prisma, action.treatmentId);
     return action;
   }
 
@@ -334,9 +346,10 @@ export class ActionsService {
     return this.getById(actionId);
   }
 
-  async update(id: string, patch: any, userId?: string) {
-    const before = await this.prisma.actionPlan.findUnique({ where: { id } });
-    if (!before || before.deletedAt) throw new NotFoundException('Ação não encontrada');
+  async update(id: string, patch: any, userId?: string, companyId?: string) {
+    const before = await this.prisma.actionPlan.findFirst({ where: { id, deletedAt: null, ...(companyId ? { companyId } : {}) } });
+    if (!before) throw new NotFoundException('Ação não encontrada');
+    await assertCompanyRefs(this.prisma, before.companyId, this.refsOf(patch));
     if (userId) await this.access.assertCanWrite(userId, before.ownerNodeId, 'action_plans', 'edit');
     const data = this.toActionUpdate(patch, before);
     const updated = await this.prisma.actionPlan.update({ where: { id }, data });
@@ -1548,11 +1561,49 @@ ${currentStages || '- nenhuma'}`;
     } satisfies Prisma.ActionPlanInclude;
   }
 
+  /** Referências de um plano (criação/edição) para validar contra a empresa. */
+  private refsOf(input: any): Partial<Record<CompanyRefKind, string | null | undefined>> {
+    return {
+      indicator: input.indicatorId,
+      deviation: input.deviationId,
+      meeting: input.meetingId,
+      treatment: input.treatmentId,
+      strategicObjective: input.strategicObjectiveId,
+      okrObjective: input.okrObjectiveId,
+      orgNode: input.ownerNodeId,
+      user: input.responsibleUserId,
+      indicatorResult: input.indicatorResultId,
+      analysis: input.analysisId,
+      branch: input.branchId,
+    };
+  }
+
+  /** Defesa entre empresas: o plano precisa ser da empresa da sessão (404 caso contrário). */
+  async assertActionInCompany(id: string, companyId: string): Promise<void> {
+    const found = await this.prisma.actionPlan.findFirst({ where: { id, companyId, deletedAt: null }, select: { id: true } });
+    if (!found) throw new NotFoundException('Ação não encontrada');
+  }
+
+  async assertTaskInCompany(taskId: string, companyId: string): Promise<void> {
+    const found = await this.prisma.actionTask.findFirst({ where: { id: taskId, action: { companyId, deletedAt: null } }, select: { id: true } });
+    if (!found) throw new NotFoundException('Tarefa não encontrada');
+  }
+
+  async assertSuggestionInCompany(id: string, companyId: string): Promise<void> {
+    const found = await this.prisma.actionAiSuggestion.findFirst({ where: { id, action: { companyId } }, select: { id: true } });
+    if (!found) throw new NotFoundException('Sugestão não encontrada');
+  }
+
+  /** Responsável de tarefa/plano precisa ser usuário desta empresa. */
+  async assertRefs(companyId: string, refs: Partial<Record<CompanyRefKind, string | null | undefined>>): Promise<void> {
+    await assertCompanyRefs(this.prisma, companyId, refs);
+  }
+
   private async inferLinks(input: any) {
     const out: Record<string, any> = {};
     if (input.origin === ActionOrigin.DEVIATION && input.originRefId) {
-      const deviation = await this.prisma.deviation.findUnique({
-        where: { id: input.originRefId },
+      const deviation = await this.prisma.deviation.findFirst({
+        where: { id: input.originRefId, companyId: input.companyId, deletedAt: null },
         include: { indicator: { select: { ownerNodeId: true, strategicObjectiveId: true } }, analyses: { orderBy: { createdAt: 'desc' }, take: 1 } },
       });
       if (deviation) {
@@ -1568,7 +1619,7 @@ ${currentStages || '- nenhuma'}`;
       }
     }
     if (input.origin === ActionOrigin.MEETING && input.originRefId) {
-      const meeting = await this.prisma.meeting.findUnique({ where: { id: input.originRefId } });
+      const meeting = await this.prisma.meeting.findFirst({ where: { id: input.originRefId, companyId: input.companyId, deletedAt: null } });
       if (meeting) {
         out.meetingId = meeting.id;
         out.indicatorId = meeting.indicatorId;
@@ -1579,7 +1630,7 @@ ${currentStages || '- nenhuma'}`;
       }
     }
     if (input.origin === ActionOrigin.INDICATOR && input.originRefId) {
-      const indicator = await this.prisma.indicator.findUnique({ where: { id: input.originRefId } });
+      const indicator = await this.prisma.indicator.findFirst({ where: { id: input.originRefId, companyId: input.companyId, deletedAt: null } });
       if (indicator) {
         out.indicatorId = indicator.id;
         out.ownerNodeId = indicator.ownerNodeId;
@@ -1588,6 +1639,7 @@ ${currentStages || '- nenhuma'}`;
       }
     }
     if ((input.origin === ActionOrigin.OBJECTIVE || input.origin === ActionOrigin.STRATEGIC_MAP) && input.originRefId) {
+      await assertCompanyRefs(this.prisma, input.companyId, { strategicObjective: input.originRefId });
       out.strategicObjectiveId = input.originRefId;
     }
     const okrObjectiveId = input.okrObjectiveId ?? (input.origin === ActionOrigin.OKR ? input.originRefId : null);
@@ -1790,21 +1842,10 @@ ${currentStages || '- nenhuma'}`;
   }
 
   private async updateTreatmentFromActions(treatmentId: string) {
-    const actions = await this.prisma.actionPlan.findMany({
-      where: { treatmentId, deletedAt: null },
-      select: { status: true, dueDate: true },
-    });
-    if (actions.length === 0) return;
-    const now = new Date();
-    const allDone = actions.every((action) => finalStatuses.includes(action.status));
-    const hasOverdue = actions.some((action) => action.dueDate && action.dueDate < now && !finalStatuses.includes(action.status));
-    const status = allDone
-      ? TreatmentStatus.AWAITING_REEVALUATION
-      : hasOverdue
-        ? TreatmentStatus.ACTIONS_OVERDUE
-        : TreatmentStatus.ACTIONS_IN_PROGRESS;
-    await this.prisma.treatmentCase.update({ where: { id: treatmentId }, data: { status } });
+    // Regra única (também usada pelo módulo de Desvios); preserva tratativas já decididas.
+    await syncTreatmentFromActions(this.prisma, treatmentId);
   }
+
 
   private buildOriginTrail(action: any) {
     const trail = [];

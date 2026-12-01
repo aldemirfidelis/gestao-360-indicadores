@@ -4,26 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
-  Building2,
-  CheckCircle2,
-  Database,
-  Edit,
-  FileDown,
-  GitBranch,
-  KeyRound,
-  Layers3,
-  Palette,
-  Plus,
-  Save,
-  ScrollText,
-  Search,
-  Settings,
-  ShieldCheck,
-  SlidersHorizontal,
-  Trash2,
-  UsersRound,
-} from 'lucide-react';
+import { Building2, CalendarRange, CheckCircle2, Database, Edit, FileDown, GitBranch, KeyRound, Layers3, Lock, Palette, Plus, Save, ScrollText, Search, Settings, ShieldCheck, SlidersHorizontal, Trash2, UsersRound } from 'lucide-react';
 import { PageHeader } from '@/components/shell/page-header';
 import { SectionCard } from '@/components/platform/section-card';
 import { LoadingState } from '@/components/platform/loading-state';
@@ -447,6 +428,30 @@ export default function SettingsPage() {
         </SectionCard>
       )}
 
+      {!platformAdminContext && hasPermission(['settings:manage']) && (
+        <SectionCard
+          title="Ciclo de gestão"
+          description="Períodos de trabalho que organizam metas, resultados, fechamentos e reuniões."
+          className="mb-6"
+          contentClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
+        >
+          <Link
+            href="/periods"
+            className="group flex h-full items-start gap-3 rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-accent/35"
+          >
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-status-blue/10 text-status-blue">
+              <CalendarRange className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">Períodos e fechamento</div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Abra o ano de gestão, defina o período vigente e encerre ciclos concluídos.
+              </p>
+            </div>
+          </Link>
+        </SectionCard>
+      )}
+
       {!platformAdminContext && hasPermission(['imports:view', 'imports:create']) && (
         <SectionCard
           title="Dados e Importações"
@@ -504,16 +509,30 @@ export default function SettingsPage() {
           contentClassName="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3"
         >
           <Link
-            href="/settings/empresas"
+            href="/selecionar-empresa"
             className="group flex h-full items-start gap-3 rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-accent/35"
           >
             <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-status-blue/10 text-status-blue">
               <Building2 className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold">Empresas (Global)</div>
+              <div className="text-sm font-semibold">Trocar de empresa</div>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                Administração global de empresas: criar, editar, status e <strong>entrar em uma empresa</strong> para administrá-la.
+                <strong>Entre em outra empresa</strong> para administrá-la. Cadastro, planos e módulos das empresas ficam no Portal Admin.
+              </p>
+            </div>
+          </Link>
+          <Link
+            href="/privacidade"
+            className="group flex h-full items-start gap-3 rounded-lg border bg-card p-4 shadow-sm transition-colors hover:bg-accent/35"
+          >
+            <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md bg-status-purple/10 text-status-purple">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-semibold">Privacidade e LGPD</div>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                Registro das operações de tratamento, suboperadores e incidentes com dados pessoais.
               </p>
             </div>
           </Link>

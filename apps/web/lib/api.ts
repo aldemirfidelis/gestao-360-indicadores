@@ -52,7 +52,53 @@ function isPlatformAdminContext(path: string) {
   });
 }
 
+/**
+ * Download protegido com a mesma renovação de sessão do `api()`: planilhas e
+ * arquivos não falham só porque o token de acesso expirou durante o uso.
+ */
+export async function apiBlob(path: string, opts: ApiOptions = {}): Promise<Blob> {
+  const response = await request(path, opts);
+  if (!response.ok) {
+    const text = await response.text();
+    const body: unknown = text ? safeJson(text) : null;
+    const message = body && typeof body === 'object' && 'message' in body
+      ? String((body as { message: unknown }).message)
+      : 'Não foi possível baixar o arquivo.';
+    throw new ApiError(response.status, message, body);
+  }
+  return response.blob();
+}
+
+/** Salva um download protegido com o nome informado. */
+export async function downloadFile(path: string, fileName: string): Promise<void> {
+  const blob = await apiBlob(path);
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
+  const res = await request(path, opts);
+  const text = await res.text();
+  const body: unknown = text ? safeJson(text) : null;
+
+  if (!res.ok) {
+    let message = `Erro ${res.status}`;
+    if (body && typeof body === 'object' && 'message' in body) {
+      message = String((body as { message: unknown }).message);
+    }
+    throw new ApiError(res.status, message, body);
+  }
+  return body as T;
+}
+
+/** Requisição autenticada com renovação de sessão (empresa ou Portal Admin). */
+async function request(path: string, opts: ApiOptions = {}): Promise<Response> {
   const headers = new Headers(opts.headers);
   if (opts.json !== undefined) {
     headers.set('content-type', 'application/json');
@@ -84,18 +130,7 @@ export async function api<T>(path: string, opts: ApiOptions = {}): Promise<T> {
     headers.set('authorization', `Bearer ${nextToken}`);
     res = await fetch(`${API_URL}${resolvedPath}`, { ...init, headers });
   }
-
-  const text = await res.text();
-  const body: unknown = text ? safeJson(text) : null;
-
-  if (!res.ok) {
-    let message = `Erro ${res.status}`;
-    if (body && typeof body === 'object' && 'message' in body) {
-      message = String((body as { message: unknown }).message);
-    }
-    throw new ApiError(res.status, message, body);
-  }
-  return body as T;
+  return res;
 }
 
 function safeJson(text: string): unknown {

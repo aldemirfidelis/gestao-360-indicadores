@@ -16,6 +16,8 @@ import { TraceabilityService } from '../traceability/traceability.service';
 import { AccessService } from '../access/access.service';
 import { listTake } from '../../common/http/list-take';
 import { AuthPayload } from '../auth/auth.types';
+import { assertCompanyRefs } from '../../common/tenant/company-refs';
+import { findTreatmentFor, linkDeviationToTreatment, markTreatmentAnalyzed, syncTreatmentFromActions } from '../treatments/treatment-sync';
 
 /** Chave de módulo usada nas regras de visibilidade por área (AccessService). */
 const MODULE = 'deviations';
@@ -150,6 +152,7 @@ export class DeviationsService {
     if (input.createdById) {
       await this.access.assertCanWrite(input.createdById, indicator.ownerNodeId, MODULE, 'create');
     }
+    await assertCompanyRefs(this.prisma, input.companyId, { user: input.responsibleUserId });
 
     const result = await this.prisma.$transaction(async (tx) => {
       const last = await tx.deviation.findFirst({
@@ -177,6 +180,14 @@ export class DeviationsService {
           responsibleUserId: input.responsibleUserId ?? null,
           dueDate: input.dueDate ?? null,
         },
+      });
+
+      // Conexão 360: o desvio passa a ser o registro da tratativa automática do período.
+      await linkDeviationToTreatment(tx, {
+        companyId: input.companyId,
+        indicatorId: input.indicatorId,
+        periodRef: input.periodRef,
+        deviationId: deviation.id,
       });
 
       return { id: deviation.id, number: deviation.number };
@@ -220,6 +231,7 @@ export class DeviationsService {
   async update(me: AuthPayload, id: string, patch: Prisma.DeviationUpdateInput) {
     const before = await this.loadScoped(id, me.companyId);
     await this.access.assertCanWrite(me.sub, before.indicator?.ownerNodeId ?? null, MODULE, 'edit');
+    await assertCompanyRefs(this.prisma, me.companyId, { user: (patch as { responsibleUserId?: string | null }).responsibleUserId });
     const updated = await this.prisma.deviation.update({ where: { id }, data: patch });
     const nextStatus = typeof patch.status === 'string' ? patch.status : undefined;
     if (nextStatus && before.status !== nextStatus) {
@@ -278,6 +290,8 @@ export class DeviationsService {
     const analysis = await this.prisma.deviationAnalysis.create({
       data: { deviationId, method, content },
     });
+    const treatment = await findTreatmentFor(this.prisma, dev.companyId, dev.indicatorId, dev.periodRef);
+    if (treatment) await markTreatmentAnalyzed(this.prisma, treatment.id, analysis.id);
     await this.traceability.record({
       companyId: dev.companyId,
       indicatorId: dev.indicatorId,
@@ -317,12 +331,20 @@ export class DeviationsService {
     if (!responsibleUserId) throw new BadRequestException('Responsável é obrigatório para criar o plano de ação.');
     if (!dueDate) throw new BadRequestException('Prazo é obrigatório para criar o plano de ação.');
     if (!expectedResult) throw new BadRequestException('Resultado esperado é obrigatório para criar o plano de ação.');
+    await assertCompanyRefs(this.prisma, dev.companyId, { user: responsibleUserId, orgNode: body.ownerNodeId });
+    const treatmentId = await linkDeviationToTreatment(this.prisma, {
+      companyId: dev.companyId,
+      indicatorId: dev.indicatorId,
+      periodRef: dev.periodRef,
+      deviationId: dev.id,
+    });
 
     const action = await this.prisma.actionPlan.create({
       data: {
         companyId: dev.companyId,
         deviationId: dev.id,
         indicatorId: dev.indicatorId,
+        treatmentId,
         origin: ActionOrigin.DEVIATION,
         originRefId: dev.id,
         title: body.title,
@@ -363,6 +385,7 @@ export class DeviationsService {
       statusTo: DeviationStatus.WAITING_ACTION,
       metadata: { priority: action.priority, dueDate: action.dueDate, deviationNumber: dev.number },
     });
+    if (treatmentId) await syncTreatmentFromActions(this.prisma, treatmentId);
 
     return action;
   }

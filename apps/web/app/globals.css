@@ -1,6 +1,17 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss" source(none);
+@import "tw-animate-css";
+@config "../tailwind.config.ts";
+@source "./";
+@source "../components";
+@source "../lib";
+
+/* Tailwind 4 passou a usar o cursor padrão em botões; mantém a "mãozinha" da versão anterior. */
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+}
 
 @layer base {
   :root {

@@ -28,7 +28,7 @@ type Form = z.infer<typeof schema>;
 
 export default function LoginPage() {
   const { login } = useAuth();
-  const rawVersion = process.env.NEXT_PUBLIC_APP_VERSION ?? '0.1.0+dev';
+  const rawVersion = process.env.NEXT_PUBLIC_APP_VERSION ?? '1.0.0+dev';
   const [semver, commitHash] = rawVersion.split('+');
   const displayVersion = `v${semver}`;
   const versionTooltip = commitHash ? `Versão completa: ${semver}+${commitHash}` : `Versão: ${semver}`;

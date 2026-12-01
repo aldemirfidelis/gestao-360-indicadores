@@ -15,6 +15,7 @@ const fixtures: Record<string, unknown> = {
   '/portal/config': { modules: [], pages: [], navOverrides: [], maintenance: { global: { active: false, allowSuperAdmin: true } }, flags: {}, announcements: [] },
   '/companies/me/branding': {},
   '/notifications': [], '/notifications/unread-count': { count: 0 }, '/notifications/count': { count: 0 },
+  '/strategy/options': { users: [user], orgNodes: [], indicators: [] },
   '/processes': [process], '/processes/options': { orgNodes: [], users: [user], indicators: [] },
   '/processes/summary': { total: 1, active: 1, underReview: 0, withoutSteps: 0, mappedSteps: 1 },
   '/processes/governance/dashboard': {
@@ -28,14 +29,87 @@ const fixtures: Record<string, unknown> = {
   '/projects/portfolio/execution': { curve: { hasSchedule: false, progress: null, points: [] }, tasks: [], milestones: [], totals: {} },
 };
 
-async function prepare(page: Page, demo = false) {
-  await page.addInitScript(() => localStorage.setItem('g360.accessToken', 'synthetic-ui-review'));
+async function prepare(page: Page, demo = false, seenRelease = true) {
+  await page.addInitScript((seen) => {
+    localStorage.setItem('g360.accessToken', 'synthetic-ui-review');
+    if (seen) localStorage.setItem('g360.novidades.1.0.0', 'fixture');
+  }, seenRelease);
   await page.route('**/api/**', async (route) => {
     const key = new URL(route.request().url()).pathname.replace(/^\/api/, '');
     const body = key === '/auth/me' ? { ...user, isDemo: demo } : fixtures[key] ?? [];
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
   });
 }
+
+test('as novidades da versão aparecem uma vez por navegador', async ({ page }) => {
+  await prepare(page, false, false);
+  await page.goto('/processes');
+  const release = page.getByRole('dialog', { name: 'Gestão 360 agora conecta tudo' });
+  await expect(release).toBeVisible();
+  await release.getByRole('button', { name: 'Começar' }).click();
+  await expect(release).toBeHidden();
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('g360.novidades.1.0.0'))).toBeTruthy();
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Processos', exact: true })).toBeEnabled();
+  await expect(release).toBeHidden();
+});
+
+test('uma pendência de impacto pode ser resolvida e consultada no histórico', async ({ page }) => {
+  await prepare(page);
+  const item = {
+    id: 'review-impact', status: 'PENDING', sourceType: 'INDICATOR', sourceTypeLabel: 'Indicador',
+    sourceId: 'ui-indicator', sourceHref: '/indicators/ui-indicator', operationLabel: 'Atualização',
+    changeSummary: 'Meta de atendimento revisada', affectedType: 'PROCESS', affectedTypeLabel: 'Processo',
+    affectedId: process.id, affectedName: process.name, affectedHref: '/processes/ui-process',
+    criticality: 'HIGH', criticalityLabel: 'Alta', responsible: user.name, createdBy: user.name,
+    createdAt: '2026-11-28T15:30:00Z', canResolve: true,
+  };
+  let note: string | undefined;
+  await page.route('**/api/vision360/pending-impacts?*', route => {
+    const status = new URL(route.request().url()).searchParams.get('status');
+    const list = note
+      ? (status === 'PENDING' ? [] : [{ ...item, status: 'RESOLVED', canResolve: false, resolutionNote: note }])
+      : (status === 'RESOLVED' ? [] : [item]);
+    return route.fulfill({ json: list });
+  });
+  await page.route('**/api/vision360/impact-items/review-impact/resolve', route => {
+    expect(route.request().method()).toBe('PATCH');
+    note = route.request().postDataJSON().note;
+    return route.fulfill({ json: { id: item.id, status: 'RESOLVED' } });
+  });
+  await page.goto('/central-impactos?item=review-impact');
+  await expect(page.getByRole('main').getByText(process.name, { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Marcar como resolvida' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Resolver pendência' });
+  await dialog.getByRole('textbox').fill('O processo foi conferido.');
+  await dialog.getByRole('button', { name: 'Confirmar resolução' }).click();
+  await expect(page.getByRole('main').getByText('Nada pendente por aqui.')).toBeVisible();
+  await page.getByRole('button', { name: 'Resolvidas', exact: true }).click();
+  await expect(page.getByRole('main').getByText('O processo foi conferido.')).toBeVisible();
+});
+
+test('o mapa estratégico renderiza o objetivo e aproxima o diagrama', async ({ page }) => {
+  await prepare(page);
+  const perspective = { id: 'ui-perspective', kind: 'CUSTOM', name: 'Atendimento', color: '#2563eb', position: 0, active: true };
+  await page.route('**/api/strategy/maps/ui-map', route => route.fulfill({ json: {
+    id: 'ui-map', name: 'Mapa do atendimento', description: null, active: true,
+    startsAt: '2026-01-01', endsAt: '2026-12-31', perspectives: [perspective], versions: [],
+    objectives: [{
+      id: 'ui-objective', mapId: 'ui-map', perspectiveId: perspective.id, perspective,
+      name: 'Agilizar o atendimento', description: null, responsible: null, responsibleUserId: null, ownerNodeId: null,
+      status: 'ON_TRACK', active: true, aggregateLight: 'GREEN', aggregateAttainment: null,
+      weight: 1, priority: 1, position: 0, positionX: 0, positionY: 0, indicators: [],
+      actionCount: 0, treatmentCount: 0, deviationCount: 0, orgNodeLinks: [], outRelations: [], inRelations: [],
+    }],
+  } }));
+  await page.goto('/strategy/ui-map');
+  const canvas = page.locator('.react-flow');
+  await expect(canvas.getByText('Agilizar o atendimento', { exact: true })).toBeVisible();
+  const viewport = canvas.locator('.react-flow__viewport');
+  const initial = await viewport.evaluate(el => getComputedStyle(el).transform);
+  await canvas.getByRole('button', { name: /zoom in/i }).click();
+  await expect.poll(() => viewport.evaluate(el => getComputedStyle(el).transform)).not.toBe(initial);
+});
 
 test('uma indisponibilidade temporária do perfil permite retomar a sessão', async ({ page }) => {
   await prepare(page);

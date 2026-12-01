@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 // bpmn-moddle 9 expõe CommonJS, compatível com o build NestJS existente.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
 const BpmnModdle = require('bpmn-moddle');
 
 export const EMPTY_BPMN = `<?xml version="1.0" encoding="UTF-8"?>

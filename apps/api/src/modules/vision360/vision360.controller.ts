@@ -1,91 +1,78 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import { Response } from 'express';
 import { Vision360Service } from './vision360.service';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { AuthPayload } from '../auth/auth.types';
 import { RequirePermissions } from '../../common/decorators/permissions.decorator';
+import { ZodValidationPipe } from '../../common/pipes/zod-validation.pipe';
+import {
+  addLinkSchema,
+  impactAnalysisSchema,
+  resolveImpactSchema,
+  type AddLinkInput,
+  type ImpactAnalysisInput,
+  type ResolveImpactInput,
+} from './vision360.dto';
 
 @Controller('vision360')
 export class Vision360Controller {
   constructor(private readonly service: Vision360Service) {}
 
+  /** Visão 360° do registro: resumo, caminho na estrutura e vínculos agrupados por módulo. */
   @Get('links')
   @RequirePermissions('vision360:view')
-  async getLinks(
-    @CurrentUser() me: AuthPayload,
-    @Query('type') type: string,
-    @Query('id') id: string,
-  ) {
-    const summary = await this.service.getEntitySummary(me.companyId, type, id);
-    const breadcrumbs = await this.service.getBreadcrumbs(me.companyId, type, id);
-    const userPermissions = me.role === 'SUPER_ADMIN' ? [] : await this.service.getUserPermissionKeys(me.sub);
-    const relationships = await this.service.getRelationships(
-      me.companyId,
-      type,
-      id,
-      userPermissions,
-      me.role,
-    );
-
-    return {
-      summary,
-      breadcrumbs,
-      relationships,
-    };
+  getLinks(@CurrentUser() me: AuthPayload, @Query('type') type: string, @Query('id') id: string) {
+    return this.service.getLinks(me, type, id ?? '');
   }
 
   @Post('links')
   @RequirePermissions('vision360:manage')
-  async addLink(
-    @CurrentUser() me: AuthPayload,
-    @Body() body: {
-      sourceEntityType: string;
-      sourceEntityId: string;
-      targetEntityType: string;
-      targetEntityId: string;
-      relationshipType: string;
-      criticality: string;
-      isMandatory: boolean;
-      notes?: string;
-    },
-  ) {
-    return this.service.addLink(me.companyId, me.sub, body);
+  addLink(@CurrentUser() me: AuthPayload, @Body(new ZodValidationPipe(addLinkSchema)) body: AddLinkInput) {
+    return this.service.addLink(me, body);
   }
 
   @Delete('links/:id')
   @RequirePermissions('vision360:manage')
-  async removeLink(
-    @CurrentUser() me: AuthPayload,
-    @Param('id') id: string,
-  ) {
-    return this.service.removeLink(me.companyId, me.sub, id);
+  removeLink(@CurrentUser() me: AuthPayload, @Param('id') id: string) {
+    return this.service.removeLink(me, id);
   }
 
   @Get('impact-simulation')
   @RequirePermissions('vision360:impact')
-  async simulateImpact(
+  simulateImpact(
     @CurrentUser() me: AuthPayload,
     @Query('type') type: string,
     @Query('id') id: string,
     @Query('depth') depth?: string,
   ) {
-    const maxDepth = depth ? parseInt(depth, 10) : 3;
-    return this.service.simulateImpact(me.companyId, type, id, maxDepth);
+    return this.service.simulateImpact(me, type, id ?? '', depth ? Number(depth) : undefined);
   }
 
   @Post('impact-analysis')
   @RequirePermissions('vision360:impact')
-  async saveImpactAnalysis(
-    @CurrentUser() me: AuthPayload,
-    @Body() body: any,
-  ) {
-    return this.service.saveImpactAnalysis(me.companyId, me.sub, body);
+  saveImpactAnalysis(@CurrentUser() me: AuthPayload, @Body(new ZodValidationPipe(impactAnalysisSchema)) body: ImpactAnalysisInput) {
+    return this.service.saveImpactAnalysis(me, body);
   }
 
+  /**
+   * Pendências de impacto. `scope=mine` (padrão) traz as atribuídas a quem consulta;
+   * `scope=all` exige `vision360:impact`. `status` = PENDING (padrão), RESOLVED ou ALL.
+   */
   @Get('pending-impacts')
-  @RequirePermissions('vision360:impact')
-  async getPendingImpacts(@CurrentUser() me: AuthPayload) {
-    return this.service.getPendingImpacts(me.companyId);
+  @RequirePermissions('vision360:view')
+  getPendingImpacts(@CurrentUser() me: AuthPayload, @Query('scope') scope?: string, @Query('status') status?: string) {
+    return this.service.getPendingImpacts(me, { scope, status });
+  }
+
+  /** O responsável resolve a própria pendência; gestores de impacto resolvem qualquer uma. */
+  @Patch('impact-items/:id/resolve')
+  @RequirePermissions('vision360:view')
+  resolvePendingImpact(
+    @CurrentUser() me: AuthPayload,
+    @Param('id') id: string,
+    @Body(new ZodValidationPipe(resolveImpactSchema)) body: ResolveImpactInput,
+  ) {
+    return this.service.resolvePendingImpact(me, id, body?.note ?? null);
   }
 
   @Get('export-xlsx')
@@ -96,28 +83,16 @@ export class Vision360Controller {
     @Query('id') id: string,
     @Res() res: Response,
   ) {
-    const buffer = await this.service.exportXlsx(me.companyId, type, id);
+    const buffer = await this.service.exportXlsx(me, type, id ?? '');
+    const safeType = String(type ?? 'registro').toLowerCase().replace(/[^a-z_]/g, '');
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-    res.setHeader('Content-Disposition', `attachment; filename=relatorio-impacto-${type.toLowerCase()}-${id.slice(0, 8)}.xlsx`);
+    res.setHeader('Content-Disposition', `attachment; filename=visao-360-${safeType}-${String(id ?? '').slice(0, 8).replace(/[^a-zA-Z0-9-]/g, '')}.xlsx`);
     res.send(buffer);
   }
 
   @Get('search')
   @RequirePermissions('vision360:view')
-  async searchEntities(
-    @CurrentUser() me: AuthPayload,
-    @Query('type') type: string,
-    @Query('q') q: string,
-  ) {
-    return this.service.searchEntities(me.companyId, type ?? '', q ?? '');
-  }
-
-  @Patch('impact-items/:id/resolve')
-  @RequirePermissions('vision360:impact')
-  async resolvePendingImpact(
-    @CurrentUser() me: AuthPayload,
-    @Param('id') id: string,
-  ) {
-    return this.service.resolvePendingImpact(me.companyId, id, me.sub);
+  searchEntities(@CurrentUser() me: AuthPayload, @Query('type') type: string, @Query('q') q: string) {
+    return this.service.searchEntities(me, type ?? '', q ?? '');
   }
 }

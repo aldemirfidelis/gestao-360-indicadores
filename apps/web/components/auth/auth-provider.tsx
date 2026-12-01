@@ -1,6 +1,7 @@
 'use client';
 
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+import { isProductRouteActive } from '@g360/shared';
 import { useRouter, usePathname } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { ApiError, api, clearTokens, getAccessToken, getRefreshToken, setTokens } from '@/lib/api';
@@ -120,7 +121,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     // Login exclusivo do totem: vai direto para a tela de reconhecimento facial.
-    if (profile?.accessProfile?.code === 'TOTEM') {
+    if (profile?.accessProfile?.code === 'TOTEM' && isProductRouteActive('/totem')) {
       router.replace('/totem');
       return;
     }

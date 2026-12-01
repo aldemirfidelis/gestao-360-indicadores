@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, clearTokens, setTokens, getAccessToken } from './api';
+import { api, apiBlob, clearTokens, setTokens, getAccessToken } from './api';
 import { platformAdminApi, setPlatformAdminTokens } from './platform-admin-api';
 
 const response = (data: unknown, status = 200) => Response.json(data, { status });
@@ -24,6 +24,25 @@ describe('renovação de sessão do cliente HTTP', () => {
     });
   });
   afterEach(() => vi.unstubAllGlobals());
+
+  it('download protegido também renova a sessão expirada e devolve o arquivo', async () => {
+    setTokens('expired-access', 'session-refresh');
+    fetchMock.mockImplementation(async (url, init) => {
+      if (String(url).endsWith('/auth/refresh')) return response({ accessToken: 'renewed' });
+      return new Headers(init?.headers).get('authorization') === 'Bearer renewed'
+        ? new Response('a;b|1;2', { status: 200, headers: { 'content-type': 'text/csv' } })
+        : response({}, 401);
+    });
+    const blob = await apiBlob('/reports/indicators.csv');
+    await expect(blob.text()).resolves.toBe('a;b|1;2');
+    await expect(apiBlob('/reports/indicators.csv')).resolves.toBeInstanceOf(Blob);
+  });
+
+  it('download protegido com erro informa a mensagem da API', async () => {
+    setTokens('valid-access', 'session-refresh');
+    fetchMock.mockResolvedValue(response({ message: 'Você não tem acesso a este registro.' }, 403));
+    await expect(apiBlob('/vision360/export-xlsx?type=INDICATOR&id=x')).rejects.toMatchObject({ status: 403, message: 'Você não tem acesso a este registro.' });
+  });
 
   it('compartilha uma renovação entre consultas concorrentes', async () => {
     setTokens('expired-access', 'session-refresh');

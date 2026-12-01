@@ -12,5 +12,7 @@ export default function IndicatorDetailPage() {
   const initialView = searchParams.get('view') === 'cumulative' ? 'cumulative' : undefined;
   // Vindo do Meu Dia: ?analyze=1 entra direto no fluxo de análise de causa.
   const autoAnalyze = searchParams.get('analyze') === '1';
-  return <IndicatorDetailView id={params.id} initialPeriodRef={initialPeriodRef} initialView={initialView} autoAnalyze={autoAnalyze} />;
+  // Vindo do Meu Dia/alerta "Lançar resultado": abre o lançamento já no mês pendente.
+  const launchPeriodRef = searchParams.get('launch') ?? undefined;
+  return <IndicatorDetailView id={params.id} initialPeriodRef={initialPeriodRef} initialView={initialView} autoAnalyze={autoAnalyze} autoLaunch={Boolean(launchPeriodRef)} />;
 }

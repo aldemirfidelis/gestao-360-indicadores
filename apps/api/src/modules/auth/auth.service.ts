@@ -5,7 +5,7 @@ import * as bcrypt from 'bcryptjs';
 import { randomBytes, createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthPayload } from './auth.types';
-import { requireSecret } from '../../common/env';
+import { jwtExpiresIn, requireSecret } from '../../common/env';
 import { effectiveCompanyId } from '../../common/effective-company';
 import { swallow } from '../../common/logging/swallow';
 import { TenantService } from '../public/tenant.service';
@@ -120,7 +120,7 @@ export class AuthService {
     });
     const accessToken = await this.jwt.signAsync({ ...payload, sessionId: session.id }, {
       secret: requireSecret('JWT_ACCESS_SECRET'),
-      expiresIn: process.env.JWT_ACCESS_TTL ?? '15m',
+      expiresIn: jwtExpiresIn(process.env.JWT_ACCESS_TTL ?? '15m'),
     });
 
     const profile = await this.userProfile(user.id);
@@ -188,7 +188,7 @@ export class AuthService {
     };
     const accessToken = await this.jwt.signAsync(payload, {
       secret: requireSecret('JWT_ACCESS_SECRET'),
-      expiresIn: process.env.JWT_ACCESS_TTL ?? '15m',
+      expiresIn: jwtExpiresIn(process.env.JWT_ACCESS_TTL ?? '15m'),
     });
     return { accessToken };
   }

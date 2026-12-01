@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 const text = z.string().trim().max(4000).default('');
 const name = z.string().trim().min(1).max(240);
-const id = z.string().uuid();
+const id = z.guid();
 const optionalId = id.nullish();
 const ids = z.array(id).max(100).default([]);
 const item = { id: id, name, description: text };

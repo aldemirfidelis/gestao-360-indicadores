@@ -9,7 +9,8 @@ const me: AuthPayload = { sub: 'u1', email: 'u@x.com', name: 'U', role: UserRole
 function makePrisma(over: { actions?: unknown[]; actionTasks?: unknown[] } = {}) {
   const empty = () => ({ findMany: vi.fn().mockResolvedValue([]) });
   return {
-    actionPlan: { findMany: vi.fn().mockResolvedValue(over.actions ?? []) },
+    // Planos ativos (coletor de ações); a consulta de eficácia pendente não retorna nada aqui.
+    actionPlan: { findMany: vi.fn().mockImplementation(async ({ where }: any) => (where?.effectivenessStatus ? [] : over.actions ?? [])) },
     actionTask: { findMany: vi.fn().mockResolvedValue(over.actionTasks ?? []) },
     projectTask: empty(),
     workflowTask: empty(),
@@ -28,6 +29,14 @@ function makePrisma(over: { actions?: unknown[]; actionTasks?: unknown[] } = {})
     nonConformity: empty(),
     indicatorResult: empty(),
     notification: empty(),
+    // Coletores da Conexão 360.
+    indicator: empty(),
+    deviation: empty(),
+    oKRObjective: empty(),
+    monthlyMeetingFollowUp: empty(),
+    projectMilestone: empty(),
+    impactAnalysisItem: empty(),
+    closedMonth: { findFirst: vi.fn().mockResolvedValue(null) },
     userDelegation: { findMany: vi.fn().mockResolvedValue([]) },
     workItemIndex: {
       upsert: vi.fn().mockResolvedValue({}),
@@ -131,7 +140,7 @@ describe('WorkItemAggregationService', () => {
       delegator: { id: 'u2', name: 'Delegante', email: 'd@x.com', role: UserRoleEnum.COLLABORATOR },
     }]);
     prisma.actionPlan.findMany.mockImplementation(({ where }: any) => {
-      if (where.responsibleUserId === 'u2') return Promise.resolve([{
+      if (where.responsibleUserId === 'u2' && !where.effectivenessStatus) return Promise.resolve([{
         id: 'a2', title: 'Plano delegado', status: 'IN_PROGRESS', criticality: 'HIGH', priority: 'HIGH',
         dueDate: future, ownerNodeId: 'n1', progress: 10, evidenceRequired: false, origin: 'MANUAL',
         createdAt: new Date(), updatedAt: new Date(),
@@ -254,5 +263,36 @@ describe('WorkItemAggregationService', () => {
     portal.getEffectiveConfig.mockResolvedValue({ modules: [{ code: 'processes', unavailable: false, allowedRoles: [] }] });
     await (svc as any).collectProcessReviews(me);
     expect(prisma.processArtifact.findMany).toHaveBeenCalledOnce();
+  });
+
+  it('fonte com falha: preserva os itens antigos (não poda o índice neste ciclo)', async () => {
+    const prisma = makePrisma();
+    prisma.deviation.findMany.mockRejectedValue(new Error('conexão perdida'));
+    const svc = new WorkItemAggregationService(prisma, new WorkItemPriorityService());
+    await svc.rebuildForUser(me);
+    expect(prisma.workItemIndex.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('Conexão 360: indicador a alimentar vira item "Lançar resultado" do mês anterior', async () => {
+    const prisma = makePrisma();
+    prisma.indicator.findMany.mockResolvedValue([
+      { id: 'i1', name: 'Produtividade', code: 'PRD', ownerNodeId: 'a1', createdAt: new Date('2026-01-01'), updatedAt: new Date('2026-01-01') },
+    ]);
+    const { collectIndicatorFeeds } = await import('./connected-collectors');
+    const items = await collectIndicatorFeeds(prisma, me, new Date('2026-11-30T15:00:00Z'));
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ itemType: 'INDICATOR_FEED', title: 'Lançar resultado de out/2026: PRD · Produtividade' });
+    expect(items[0].availableActions[0].href).toBe('/indicators/i1?launch=2026-10');
+    const where = prisma.indicator.findMany.mock.calls[0][0].where;
+    expect(where).toMatchObject({ companyId: 'c1', periodicity: 'MONTHLY', feedKind: 'MANUAL' });
+    expect(where.results).toEqual({ none: { periodRef: '2026-10', status: { in: ['FILLED', 'APPROVED'] } } });
+  });
+
+  it('Conexão 360: mês fechado não gera pendência de lançamento', async () => {
+    const prisma = makePrisma();
+    prisma.closedMonth.findFirst.mockResolvedValue({ id: 'closed' });
+    const { collectIndicatorFeeds } = await import('./connected-collectors');
+    expect(await collectIndicatorFeeds(prisma, me, new Date('2026-11-30T15:00:00Z'))).toEqual([]);
+    expect(prisma.indicator.findMany).not.toHaveBeenCalled();
   });
 });

@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
-import ReactFlow, {
+import {
+  ReactFlow,
   Background,
   Controls,
   ReactFlowProvider,
@@ -12,8 +13,8 @@ import ReactFlow, {
   type Edge,
   type Node,
   type NodeMouseHandler,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import { FileDown, Image as ImageIcon, RefreshCcw, Search } from 'lucide-react';
 import { LoadingState } from '@/components/platform/loading-state';
@@ -49,8 +50,8 @@ function StructureFlow() {
 
   const built = useMemo(() => buildGraph(graph.data, search, showAll), [graph.data, search, showAll]);
 
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
   // Sincroniza os nós/arestas calculados com o estado controlado do ReactFlow.
   useEffect(() => {

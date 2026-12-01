@@ -9,3 +9,4 @@ export * from './portuguese';
 export * from './project-progress';
 export * from './process-governance';
 export * from './document-content';
+export * from './connected-360';

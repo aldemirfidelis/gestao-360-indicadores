@@ -46,6 +46,11 @@ export class DashboardController {
     return this.service.saveAreaConclusion(me, ownerNodeId, body);
   }
 
+  @Get('area-360')
+  area360(@CurrentUser() me: AuthPayload, @Query('ownerNodeId') ownerNodeId?: string) {
+    return this.service.area360(me, ownerNodeId);
+  }
+
   @Get('ranking')
   ranking(@CurrentUser() me: AuthPayload, @Query('limit') limit?: string) {
     return this.service.ranking(me, limit ? parseInt(limit, 10) : 10);

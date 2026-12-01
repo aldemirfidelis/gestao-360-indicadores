@@ -69,6 +69,7 @@ import {
 import { MeetingOutcomeActionsCard } from '@/components/platform/meeting-outcome-actions-card';
 import { exportAtaPdf, exportAcoesXlsx, exportFarolXlsx, exportResumoPdf } from '../exports';
 import { PresentationChartSettings, PresentationHeaderBanner, PresentationHeaderSettings, usePresentationBranding } from '../presentation-header';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 export default function MeetingWorkspace() {
   const params = useParams<{ id: string }>();
@@ -129,6 +130,7 @@ export default function MeetingWorkspace() {
                 <ArrowLeft className="mr-2 h-4 w-4" /> Voltar
               </Link>
             </Button>
+            <Vision360Button type="MONTHLY_MEETING" id={meeting.id} />
             <Badge variant="outline" className={cn(STATUS_STYLES[meeting.status])}>
               {meeting.statusLabel}
             </Badge>

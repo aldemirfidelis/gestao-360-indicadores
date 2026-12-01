@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Inject, NotFoundException, Optional, Param, Patch, Post, Put, Query, Req } from '@nestjs/common';
 import { Request } from 'express';
 import { Prisma, UserRoleEnum } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -482,9 +482,15 @@ export class PlatformAdminLegacyExternalIntegrationsController {
 @PlatformAdminRequired()
 export class PlatformAdminLegacyPrizeEligibleController {
   constructor(
-    private readonly connectors: PrizeConnectorsService,
     private readonly prisma: PrismaService,
+    @Optional() @Inject('parked.prize.connectors') private readonly connectorsService?: PrizeConnectorsService,
   ) {}
+
+  /** Gestão de Prêmio suspensa: o escopo do produto já devolve 404 nestas rotas. */
+  private get connectors(): PrizeConnectorsService {
+    if (!this.connectorsService) throw new NotFoundException('Módulo aguardando reativação.');
+    return this.connectorsService;
+  }
 
   @Get('connectors')
   async listConnectors(@Req() req: Request) {

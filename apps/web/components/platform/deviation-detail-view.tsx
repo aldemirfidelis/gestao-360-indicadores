@@ -15,6 +15,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { NativeSelect } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { periodRefLabel } from '@/lib/utils';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 interface Deviation {
   id: string;
@@ -130,13 +131,17 @@ export function DeviationDetailView({
         title={`#${d.number} - ${d.title}`}
         description={`Indicador: ${d.indicator.name} - Período ${periodRefLabel(d.periodRef)}`}
         actions={
-          d.status !== 'CLOSED' &&
-          d.status !== 'CLOSED_LATE' && (
-            <Button onClick={() => close.mutate()} disabled={close.isPending}>
-              <CheckCircle2 className="h-4 w-4 mr-2" />
-              {openActions.length > 0 ? `Fechar (${openActions.length} ação(ões) abertas)` : 'Fechar desvio'}
-            </Button>
-          )
+          <div className="flex flex-wrap items-center gap-2">
+            <Vision360Button type="DEVIATION" id={d.id} size="default" />
+            {d.status !== 'CLOSED' && d.status !== 'CLOSED_LATE' && (
+              <Button onClick={() => close.mutate()} disabled={close.isPending}>
+                <CheckCircle2 className="h-4 w-4 mr-2" />
+                {openActions.length > 0
+                  ? `Fechar (${openActions.length} ${openActions.length === 1 ? 'ação aberta' : 'ações abertas'})`
+                  : 'Fechar desvio'}
+              </Button>
+            )}
+          </div>
         }
       />
 

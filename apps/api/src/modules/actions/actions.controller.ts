@@ -81,36 +81,40 @@ export class ActionsController {
   @Patch(':id')
   @RequirePermissions('actions:update')
   update(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body(new ZodValidationPipe(titledUpdateSchema)) patch: any) {
-    return this.service.update(id, patch, me.sub);
+    return this.service.update(id, patch, me.sub, me.companyId);
   }
 
   @Patch(':id/status')
   @RequirePermissions('actions:update')
-  changeStatus(
+  async changeStatus(
     @CurrentUser() me: AuthPayload,
     @Param('id') id: string,
     @Body() body: { status: ActionStatus; reason?: string },
   ) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.changeStatus(id, body.status, me.sub, body.reason);
   }
 
   @Post(':id/meeting')
   @RequirePermissions('meetings:create', 'actions:update')
-  createMeetingForAction(
+  async createMeetingForAction(
     @CurrentUser() me: AuthPayload,
     @Param('id') id: string,
     @Body() body: { startsAt?: string; title?: string; location?: string; format?: 'PRESENTIAL' | 'ONLINE' | 'HYBRID'; objective?: string },
   ) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.createMeetingForAction(id, body as any, me.sub);
   }
 
   @Post(':id/tasks')
   @RequirePermissions('actions:update')
-  addTask(
+  async addTask(
     @CurrentUser() me: AuthPayload,
     @Param('id') id: string,
     @Body() body: { title: string; description?: string; rootCause?: string; dueDate?: string; startDate?: string; endDate?: string; assignedToId?: string },
   ) {
+    await this.service.assertActionInCompany(id, me.companyId);
+    await this.service.assertRefs(me.companyId, { user: body.assignedToId });
     return this.service.addTask(
       id,
       {
@@ -128,7 +132,7 @@ export class ActionsController {
 
   @Patch('tasks/:taskId')
   @RequirePermissions('actions:update')
-  updateTask(
+  async updateTask(
     @CurrentUser() me: AuthPayload,
     @Param('taskId') taskId: string,
     @Body() body: { title?: string; done?: boolean; rootCause?: string | null; completionNote?: string | null; dueDate?: string | null; startDate?: string | null; endDate?: string | null; assignedToId?: string | null },
@@ -142,12 +146,15 @@ export class ActionsController {
     if (body.startDate !== undefined) patch.startDate = body.startDate ? new Date(body.startDate) : null;
     if (body.endDate !== undefined) patch.endDate = body.endDate ? new Date(body.endDate) : null;
     if (body.assignedToId !== undefined) patch.assignedToId = body.assignedToId || null;
+    await this.service.assertTaskInCompany(taskId, me.companyId);
+    await this.service.assertRefs(me.companyId, { user: patch.assignedToId });
     return this.service.updateTask(taskId, patch, me.sub);
   }
 
   @Delete('tasks/:taskId')
   @RequirePermissions('actions:update')
-  deleteTask(@CurrentUser() me: AuthPayload, @Param('taskId') taskId: string) {
+  async deleteTask(@CurrentUser() me: AuthPayload, @Param('taskId') taskId: string) {
+    await this.service.assertTaskInCompany(taskId, me.companyId);
     return this.service.deleteTask(taskId, me.sub);
   }
 
@@ -243,43 +250,50 @@ export class ActionsController {
 
   @Post(':id/evidences')
   @RequirePermissions('actions:update')
-  addEvidence(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+  async addEvidence(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.addEvidence(id, body, me.sub);
   }
 
   @Post(':id/comments')
   @RequirePermissions('actions:update')
-  addComment(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+  async addComment(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.addComment(id, body, me.sub, me.email);
   }
 
   @Post(':id/effectiveness/request')
   @RequirePermissions('actions:update')
-  requestEffectivenessReview(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+  async requestEffectivenessReview(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.requestEffectivenessReview(id, body, me.sub);
   }
 
   @Post(':id/effectiveness')
   @RequirePermissions('actions:effectiveness')
-  validateEffectiveness(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+  async validateEffectiveness(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.validateEffectiveness(id, body, me.sub);
   }
 
   @Post(':id/ai-assist')
   @RequirePermissions('actions:ai')
-  aiAssist(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+  async aiAssist(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: any) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.aiAssist(id, body, me.sub);
   }
 
   @Patch('ai-suggestions/:id')
   @RequirePermissions('actions:ai')
-  decideSuggestion(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: { status: ActionAiSuggestionStatus }) {
+  async decideSuggestion(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body: { status: ActionAiSuggestionStatus }) {
+    await this.service.assertSuggestionInCompany(id, me.companyId);
     return this.service.decideSuggestion(id, body.status, me.sub);
   }
 
   @Delete(':id')
   @RequirePermissions('actions:delete')
-  remove(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body?: { reason?: string }) {
+  async remove(@CurrentUser() me: AuthPayload, @Param('id') id: string, @Body() body?: { reason?: string }) {
+    await this.service.assertActionInCompany(id, me.companyId);
     return this.service.remove(id, me.sub, body?.reason);
   }
 }

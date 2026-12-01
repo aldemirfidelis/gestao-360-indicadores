@@ -7,6 +7,7 @@ import type { DocumentMaintenanceService } from '../modules/documents/document-m
 @Injectable()
 class FocusMaintenanceScheduler implements OnApplicationBootstrap, OnApplicationShutdown {
   private timer?: NodeJS.Timeout;
+  private bootTimer?: NodeJS.Timeout;
   private busy = false;
   private readonly logger = new Logger(FocusMaintenanceScheduler.name);
   constructor(
@@ -17,9 +18,14 @@ class FocusMaintenanceScheduler implements OnApplicationBootstrap, OnApplication
   ) {}
   onApplicationBootstrap() {
     if (process.env.MAINTENANCE_JOBS_ENABLED === 'false') return;
+    // Primeiro ciclo 90 s após o boot: alertas e rotinas do GED não esperam uma hora a cada deploy.
+    this.bootTimer = setTimeout(() => void this.tick(), 90_000);
     this.timer = setInterval(() => void this.tick(), Math.max(300_000, Number(process.env.MAINTENANCE_INTERVAL_MS) || 3_600_000));
   }
-  onApplicationShutdown() { if (this.timer) clearInterval(this.timer); }
+  onApplicationShutdown() {
+    if (this.bootTimer) clearTimeout(this.bootTimer);
+    if (this.timer) clearInterval(this.timer);
+  }
   async tick() {
     if (this.busy) return;
     this.busy = true;

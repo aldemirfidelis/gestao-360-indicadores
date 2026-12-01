@@ -87,11 +87,12 @@ export class WorkflowExecutionEngine {
           outputData = context;
           break;
 
-        case 'CONDITION':
+        case 'CONDITION': {
           const evaluation = ExpressionEvaluator.evaluate(nodeConfig.condition, context);
           outputData = { result: evaluation };
           await this.logExecution(instanceId, nodeExec.id, 'INFO', 'CONDITION_EVALUATED', `Condição [${node.name}] avaliada como ${evaluation}`, instance.companyId);
           break;
+        }
 
         case 'LOGIC':
           if (node.blockType === 'logic.if_else') {
@@ -113,7 +114,7 @@ export class WorkflowExecutionEngine {
           }
           break;
 
-        case 'HUMAN_TASK':
+        case 'HUMAN_TASK': {
           const { WorkflowTaskService } = await import('./workflow-task.service');
           const taskService = this.moduleRef.get(WorkflowTaskService, { strict: false });
           const task = await taskService.createTask(instance, nodeKey, nodeConfig, context);
@@ -124,8 +125,9 @@ export class WorkflowExecutionEngine {
           await this.logExecution(instanceId, nodeExec.id, 'INFO', 'TASK_CREATED', `Tarefa humana criada: "${task.title}". Execução pausada aguardando conclusão.`, instance.companyId);
           isHalted = true;
           break;
+        }
 
-        case 'APPROVAL':
+        case 'APPROVAL': {
           const { WorkflowApprovalService } = await import('./workflow-approval.service');
           const approvalService = this.moduleRef.get(WorkflowApprovalService, { strict: false });
           const approval = await approvalService.createApproval(instance, nodeKey, nodeConfig, context);
@@ -136,8 +138,9 @@ export class WorkflowExecutionEngine {
           await this.logExecution(instanceId, nodeExec.id, 'INFO', 'APPROVAL_CREATED', `Solicitação de aprovação criada. Tipo: ${approval.approvalType}. Execução pausada.`, instance.companyId);
           isHalted = true;
           break;
+        }
 
-        case 'TIMER':
+        case 'TIMER': {
           let delayMs = 0;
           if (nodeConfig.delayType === 'DURATION') {
             const amount = Number(nodeConfig.delayAmount || 0);
@@ -159,20 +162,23 @@ export class WorkflowExecutionEngine {
             isHalted = true;
           }
           break;
+        }
 
-        case 'ACTION':
+        case 'ACTION': {
           const { WorkflowTemplateService } = await import('./workflow-template.service');
           const templateService = this.moduleRef.get(WorkflowTemplateService, { strict: false });
           outputData = await templateService.executeActionBlock(instance, node.blockType, nodeConfig, context);
           await this.logExecution(instanceId, nodeExec.id, 'INFO', 'ACTION_EXECUTED', `Ação automática [${node.blockType}] executada com sucesso.`, instance.companyId);
           break;
+        }
 
-        case 'INTEGRATION':
+        case 'INTEGRATION': {
           const { WorkflowIntegrationService } = await import('./workflow-integration.service');
           const integrationService = this.moduleRef.get(WorkflowIntegrationService, { strict: false });
           outputData = await integrationService.executeIntegrationBlock(instance, node.blockType, nodeConfig, context);
           await this.logExecution(instanceId, nodeExec.id, 'INFO', 'INTEGRATION_EXECUTED', `Integração externa [${node.blockType}] executada com sucesso.`, instance.companyId);
           break;
+        }
       }
 
       if (!isHalted) {

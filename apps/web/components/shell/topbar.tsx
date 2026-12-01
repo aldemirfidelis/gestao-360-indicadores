@@ -485,12 +485,17 @@ function CompanySwitcher() {
 function typeLabel(type: string) {
   const labels: Record<string, string> = {
     indicator: 'Indicador',
-    org: 'Estrutura',
+    org: 'Área',
     action: 'Ação',
     deviation: 'Desvio',
     meeting: 'Reunião',
     user: 'Usuário',
-    objective: 'Objetivo',
+    objective: 'Objetivo estratégico',
+    document: 'Documento',
+    process: 'Processo',
+    project: 'Projeto',
+    okr: 'OKR',
+    monthly: 'Reunião Mensal',
   };
   return labels[type] ?? type;
 }

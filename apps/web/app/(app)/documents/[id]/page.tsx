@@ -53,6 +53,7 @@ import {
   type DocOptions,
 } from '@/components/documents/types';
 import { ConfidentialityBadge, EmptyState, Field, InfoTile, StatusBadge, errorMessage, invalidateDocuments, useDocOptions } from '@/components/documents/ui';
+import { Vision360Button } from '@/components/connected/vision360-button';
 
 const TABS = ['geral', 'conteudo', 'fluxo', 'leitura', 'revisoes', 'vinculos', 'acesso', 'solicitacoes', 'atividade'] as const;
 type Tab = (typeof TABS)[number];
@@ -327,6 +328,7 @@ function DocumentDetail() {
         description={`${code} · ${doc.typeConfig?.name ?? TYPE_LABEL[doc.type]} · ${doc.versions[0]?.versionLabel ?? ''}`}
         actions={
           <div className="flex flex-wrap gap-2">
+            <Vision360Button type="DOCUMENT" id={doc.id} />
             <Button size="sm" variant="outline" asChild>
               <Link href={`/documents/${doc.id}/leitor`}><BookOpen className="mr-1.5 h-4 w-4" />Modo leitura</Link>
             </Button>

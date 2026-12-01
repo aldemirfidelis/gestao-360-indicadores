@@ -67,11 +67,12 @@ export class WorkflowSimulationService {
           nodeOutput = { ...current.incomingVariables };
           break;
 
-        case 'CONDITION':
+        case 'CONDITION': {
           const conditionResult = ExpressionEvaluator.evaluate(config.condition, context);
           nodeOutput = { result: conditionResult };
           message = `Condição avaliada como ${conditionResult}.`;
           break;
+        }
 
         case 'LOGIC':
           if (node.blockType === 'logic.if_else') {

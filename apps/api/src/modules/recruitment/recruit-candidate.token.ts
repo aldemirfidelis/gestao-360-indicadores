@@ -1,5 +1,5 @@
 import { scryptSync } from 'crypto';
-import { requireSecret } from '../../common/env';
+import { jwtExpiresIn, requireSecret } from '../../common/env';
 
 /**
  * Segredo de assinatura dos tokens de CANDIDATO — derivado de forma determinística
@@ -15,7 +15,7 @@ export function candidateJwtSecret(): string {
   return cached;
 }
 
-export const CANDIDATE_TOKEN_TTL = process.env.RECRUIT_CANDIDATE_TTL ?? '2h';
+export const CANDIDATE_TOKEN_TTL = jwtExpiresIn(process.env.RECRUIT_CANDIDATE_TTL ?? '2h');
 
 export interface CandidateTokenPayload {
   sub: string; // candidateId — identidade GLOBAL do portal (sem empresa)

@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { ProcessReferences } from '@/components/processes/process-references';
-import { useParams } from 'next/navigation';
+import { useParams, useSearchParams } from 'next/navigation';
+import { Vision360Button } from '@/components/connected/vision360-button';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import ReactFlow, {
+import {
+  ReactFlow,
   Background,
   ConnectionLineType,
   ConnectionMode,
@@ -17,9 +19,9 @@ import ReactFlow, {
   NodeResizer,
   NodeToolbar,
   Position,
-  getRectOfNodes,
+  getNodesBounds,
   getSmoothStepPath,
-  getTransformForBounds,
+  getViewportForBounds,
   useEdgesState,
   useNodesState,
   useReactFlow,
@@ -31,8 +33,8 @@ import ReactFlow, {
   type Node,
   type NodeChange,
   type NodeProps,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { toPng } from 'html-to-image';
 import {
   AlertTriangle,
@@ -294,13 +296,13 @@ function isManualHandle(value: string | undefined): value is 'top' | 'right' | '
 function getBestHandles(sourceNode: Node, targetNode: Node): { sourceHandle: string; targetHandle: string } {
   const sX = sourceNode.position.x;
   const sY = sourceNode.position.y;
-  const sW = sourceNode.width ?? 260;
-  const sH = sourceNode.height ?? 150;
+  const sW = sourceNode.measured?.width ?? sourceNode.width ?? 260;
+  const sH = sourceNode.measured?.height ?? sourceNode.height ?? 150;
 
   const tX = targetNode.position.x;
   const tY = targetNode.position.y;
-  const tW = targetNode.width ?? 260;
-  const tH = targetNode.height ?? 150;
+  const tW = targetNode.measured?.width ?? targetNode.width ?? 260;
+  const tH = targetNode.measured?.height ?? targetNode.height ?? 150;
 
   const sCX = sX + sW / 2;
   const sCY = sY + sH / 2;
@@ -335,17 +337,17 @@ const PERSPECTIVE_PRESETS = [
   { name: 'Custos', kind: 'COSTS', color: '#ef4444', icon: '$' },
 ];
 
-interface LaneData {
+type LaneData = {
   perspective: Perspective;
   objectiveCount: number;
   editMode: boolean;
   isDropTarget: boolean;
   onAddObjective: (perspectiveId: string) => void;
-}
+};
 
 // Faixa da perspectiva: fundo fixo que não captura o mouse, então arrastar o
 // fundo move o mapa. Só o rótulo responde: o clique seleciona a perspectiva.
-function PerspectiveLane({ data }: NodeProps<LaneData>) {
+function PerspectiveLane({ data }: NodeProps<Node<LaneData>>) {
   const perspective = data.perspective;
   const color = perspective.color ?? '#64748b';
 
@@ -426,13 +428,13 @@ function objectiveHoverSummary(objective: Objective) {
   };
 }
 
-interface ObjectiveNodeData {
+type ObjectiveNodeData = {
   objective: Objective;
   editMode: boolean;
   onResizeEnd: (objectiveId: string, box: { x: number; y: number; width: number; height: number }) => void;
   onStartLink: (objectiveId: string) => void;
   onOpenDetails: (objectiveId: string) => void;
-}
+};
 
 // Pontos de ligação centrados nas bordas, para não disputar o arraste do card.
 const HANDLE_SIDES = [
@@ -442,7 +444,7 @@ const HANDLE_SIDES = [
   { id: 'left', position: Position.Left, style: { left: -8 } },
 ] as const;
 
-function ObjectiveNode({ id, data, selected }: NodeProps<ObjectiveNodeData>) {
+function ObjectiveNode({ id, data, selected }: NodeProps<Node<ObjectiveNodeData>>) {
   const objective = data.objective;
   const light = objective.aggregateLight;
   const isDarkColor = light === 'GREEN' || light === 'RED';
@@ -504,7 +506,7 @@ function ObjectiveNode({ id, data, selected }: NodeProps<ObjectiveNodeData>) {
   );
 }
 
-interface StrategyEdgeData {
+type StrategyEdgeData = {
   kind: string;
   label?: string | null;
   description?: string | null;
@@ -512,7 +514,7 @@ interface StrategyEdgeData {
   onRouteChange: (edgeId: string, offsetX: number, offsetY: number) => void;
   onEdit: (edgeId: string) => void;
   onRemove: (edgeId: string) => void;
-}
+};
 
 function StrategyEdge({
   id,
@@ -525,7 +527,7 @@ function StrategyEdge({
   data,
   selected,
   markerEnd,
-}: EdgeProps<StrategyEdgeData>) {
+}: EdgeProps<Edge<StrategyEdgeData>>) {
   const [isDragging, setIsDragging] = useState(false);
   const [localOffset, setLocalOffset] = useState({ x: 0, y: 0 });
   const startDragPos = useRef({ x: 0, y: 0 });
@@ -692,6 +694,8 @@ export default function StrategyMapPage() {
 
 function StrategyMapPageInner() {
   const { id } = useParams<{ id: string }>();
+  // Link direto vindo da Visão 360°, da busca ou do Meu Dia: abre o objetivo no painel lateral.
+  const focusObjectiveId = useSearchParams().get('objective');
   const { open: openVision360 } = useVision360();
   const qc = useQueryClient();
   const reactFlow = useReactFlow();
@@ -700,8 +704,8 @@ function StrategyMapPageInner() {
   // A demonstração e perfis só de consulta não veem o modo edição (o backend recusaria).
   const canEdit = !user?.isDemo && hasPermission(['strategy:objectives:update', 'strategy:manage']);
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [editMode, setEditMode] = useState(false);
   const [search, setSearch] = useState('');
@@ -716,7 +720,7 @@ function StrategyMapPageInner() {
   const [indicatorToAttach, setIndicatorToAttach] = useState('');
   const [orgNodeToAttach, setOrgNodeToAttach] = useState('');
   const [drawerObjective, setDrawerObjective] = useState<Objective | null>(null);
-  const [pendingConnection, setPendingConnection] = useState<Connection | null>(null);
+  const [pendingConnection, setPendingConnection] = useState<(Omit<Connection, 'target'> & { target: string | null }) | null>(null);
   const [pendingTarget, setPendingTarget] = useState('');
   const [pendingKind, setPendingKind] = useState<string>('impacta');
   const [pendingLabel, setPendingLabel] = useState<string>('');
@@ -754,6 +758,14 @@ function StrategyMapPageInner() {
   });
 
   const map = mapQuery.isError ? undefined : mapQuery.data;
+  const focusedObjectiveRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusObjectiveId || focusedObjectiveRef.current === focusObjectiveId) return;
+    if (map?.objectives.some((item) => item.id === focusObjectiveId)) {
+      focusedObjectiveRef.current = focusObjectiveId;
+      setSelectedId(focusObjectiveId);
+    }
+  }, [focusObjectiveId, map?.objectives]);
   const mapRef = useRef<StrategicMap | undefined>(map);
 
   // Lista de periodos disponiveis (derivada do modo atual, mantida ao filtrar)
@@ -773,10 +785,10 @@ function StrategyMapPageInner() {
     const viewport = canvasRef.current?.querySelector<HTMLElement>('.react-flow__viewport');
     // Enquadra TODO o fluxo (independente do zoom/scroll atual) numa imagem horizontal
     if (viewport && nodes.length > 0) {
-      const bounds = getRectOfNodes(nodes);
+      const bounds = getNodesBounds(nodes);
       const imageWidth = Math.min(4096, Math.max(1280, Math.ceil(bounds.width) + 160));
       const imageHeight = Math.min(4096, Math.max(720, Math.ceil(bounds.height) + 160));
-      const [tx, ty, tzoom] = getTransformForBounds(bounds, imageWidth, imageHeight, 0.2, 2, 0.08);
+      const { x: tx, y: ty, zoom: tzoom } = getViewportForBounds(bounds, imageWidth, imageHeight, 0.2, 2, 0.08);
       try {
         return await toPng(viewport, {
           backgroundColor: '#ffffff',
@@ -943,7 +955,7 @@ function StrategyMapPageInner() {
   );
 
   const handleNodeDrag = useCallback(
-    (_: React.MouseEvent, node: Node) => {
+    (_: MouseEvent | TouchEvent, node: Node) => {
       const current = layoutRef.current;
       const card = node.type === 'objective' ? current?.cards.get(node.id) : undefined;
       if (!current || !card) return;
@@ -954,7 +966,7 @@ function StrategyMapPageInner() {
   );
 
   const handleNodeDragStop = useCallback(
-    (_: React.MouseEvent, node: Node, dragged: Node[]) => {
+    (_: MouseEvent | TouchEvent, node: Node, dragged: Node[]) => {
       const current = layoutRef.current;
       if (!current || !editModeRef.current) return;
       const moves = (dragged?.length ? dragged : [node])
@@ -1687,6 +1699,9 @@ function StrategyMapPageInner() {
 
             {selectedObjective && (
               <div className="space-y-4">
+                <div className="flex justify-end">
+                  <Vision360Button type="STRATEGIC_OBJECTIVE" id={selectedObjective.id} />
+                </div>
                 <ProcessReferences type="OBJECTIVE" targetId={selectedObjective.id} />
                 <div>
                   <div className="mb-2 flex items-center justify-between gap-2">

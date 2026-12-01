@@ -1382,7 +1382,7 @@ export class PersonnelService {
       ].join(';'),
     );
     // BOM para o Excel abrir com acentuação correta.
-    const content = Buffer.from(`﻿${[header, ...lines].join('\r\n')}\r\n`, 'utf8');
+    const content = Buffer.from(`\uFEFF${[header, ...lines].join('\r\n')}\r\n`, 'utf8');
     return { fileName: `ponto-${ref}.csv`, content, mimeType: 'text/csv; charset=utf-8' };
   }
 

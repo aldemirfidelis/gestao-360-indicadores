@@ -21,13 +21,13 @@ export const loginSchema = z.object({
 export type LoginInput = z.infer<typeof loginSchema>;
 
 export const orgNodeCreateSchema = z.object({
-  parentId: z.string().uuid().nullable().optional(),
-  companyId: z.string().uuid(),
-  branchId: z.string().uuid().nullable().optional(),
+  parentId: z.guid().nullable().optional(),
+  companyId: z.guid(),
+  branchId: z.guid().nullable().optional(),
   name: z.string().min(1).max(160),
   code: z.string().max(40).optional().nullable(),
   type: z.nativeEnum(OrgNodeType),
-  responsibleUserId: z.string().uuid().optional().nullable(),
+  responsibleUserId: z.guid().optional().nullable(),
   description: z.string().max(1000).optional().nullable(),
   color: z.string().max(20).optional().nullable(),
   icon: z.string().max(40).optional().nullable(),
@@ -36,10 +36,10 @@ export const orgNodeCreateSchema = z.object({
 export type OrgNodeCreateInput = z.infer<typeof orgNodeCreateSchema>;
 
 export const indicatorCreateSchema = z.object({
-  companyId: z.string().uuid(),
-  ownerNodeId: z.string().uuid(),
-  responsibleUserId: z.string().uuid().optional().nullable(),
-  feederUserId: z.string().uuid().optional().nullable(),
+  companyId: z.guid(),
+  ownerNodeId: z.guid(),
+  responsibleUserId: z.guid().optional().nullable(),
+  feederUserId: z.guid().optional().nullable(),
   name: z.string().min(2).max(160),
   code: z.string().max(40).optional().nullable(),
   description: z.string().max(2000).optional().nullable(),
@@ -58,7 +58,7 @@ export const indicatorCreateSchema = z.object({
 export type IndicatorCreateInput = z.infer<typeof indicatorCreateSchema>;
 
 export const indicatorTargetUpsertSchema = z.object({
-  indicatorId: z.string().uuid(),
+  indicatorId: z.guid(),
   periodRef: z.string().min(4).max(10), // YYYY ou YYYY-MM ou YYYY-MM-DD
   target: z.number(),
   lowerBound: z.number().optional().nullable(),
@@ -72,7 +72,7 @@ export const indicatorTargetUpsertSchema = z.object({
 export type IndicatorTargetUpsertInput = z.infer<typeof indicatorTargetUpsertSchema>;
 
 export const indicatorResultUpsertSchema = z.object({
-  indicatorId: z.string().uuid(),
+  indicatorId: z.guid(),
   periodRef: z.string().min(4).max(10),
   value: z.number(),
   note: z.string().max(2000).optional().nullable(),
@@ -80,25 +80,25 @@ export const indicatorResultUpsertSchema = z.object({
 export type IndicatorResultUpsertInput = z.infer<typeof indicatorResultUpsertSchema>;
 
 export const actionCreateSchema = z.object({
-  companyId: z.string().uuid().optional(),
+  companyId: z.guid().optional(),
   title: z.string().min(2).max(200),
   description: z.string().max(4000).optional().nullable(),
   problemDescription: z.string().max(4000).optional().nullable(),
   origin: z.nativeEnum(ActionOrigin).default(ActionOrigin.MANUAL),
-  originRefId: z.string().uuid().optional().nullable(),
-  branchId: z.string().uuid().optional().nullable(),
-  strategicObjectiveId: z.string().uuid().optional().nullable(),
-  okrObjectiveId: z.string().uuid().optional().nullable(),
-  indicatorId: z.string().uuid().optional().nullable(),
-  indicatorResultId: z.string().uuid().optional().nullable(),
-  deviationId: z.string().uuid().optional().nullable(),
-  analysisId: z.string().uuid().optional().nullable(),
-  meetingId: z.string().uuid().optional().nullable(),
-  treatmentId: z.string().uuid().optional().nullable(),
+  originRefId: z.guid().optional().nullable(),
+  branchId: z.guid().optional().nullable(),
+  strategicObjectiveId: z.guid().optional().nullable(),
+  okrObjectiveId: z.guid().optional().nullable(),
+  indicatorId: z.guid().optional().nullable(),
+  indicatorResultId: z.guid().optional().nullable(),
+  deviationId: z.guid().optional().nullable(),
+  analysisId: z.guid().optional().nullable(),
+  meetingId: z.guid().optional().nullable(),
+  treatmentId: z.guid().optional().nullable(),
   analysisTool: z.nativeEnum(ActionAnalysisTool).optional().nullable(),
   rootCause: z.string().max(4000).optional().nullable(),
-  responsibleUserId: z.string().uuid().optional().nullable(),
-  ownerNodeId: z.string().uuid().optional().nullable(),
+  responsibleUserId: z.guid().optional().nullable(),
+  ownerNodeId: z.guid().optional().nullable(),
   priority: z.nativeEnum(ActionPriority).default(ActionPriority.MEDIUM),
   criticality: z.nativeEnum(ActionPriority).default(ActionPriority.MEDIUM),
   status: z.nativeEnum(ActionStatus).default(ActionStatus.NOT_STARTED),
@@ -116,15 +116,15 @@ export const userCreateSchema = z.object({
   password: z.string().min(6).max(64),
   name: z.string().min(2).max(120),
   role: z.nativeEnum(UserRole).default(UserRole.COLLABORATOR),
-  companyId: z.string().uuid(),
-  branchId: z.string().uuid().optional().nullable(),
-  accessProfileId: z.string().uuid().optional().nullable(),
+  companyId: z.guid(),
+  branchId: z.guid().optional().nullable(),
+  accessProfileId: z.guid().optional().nullable(),
   status: z.enum(['ACTIVE', 'INACTIVE', 'BLOCKED', 'PENDING']).optional().default('ACTIVE'),
   active: z.boolean().optional(),
   passwordResetRequired: z.boolean().optional(),
   jobTitle: z.string().max(80).optional().nullable(),
   phone: z.string().max(40).optional().nullable(),
-  defaultNodeId: z.string().uuid().optional().nullable(),
+  defaultNodeId: z.guid().optional().nullable(),
 });
 export type UserCreateInput = z.infer<typeof userCreateSchema>;
 

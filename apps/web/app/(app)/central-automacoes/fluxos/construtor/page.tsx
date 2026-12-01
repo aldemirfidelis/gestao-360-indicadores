@@ -4,7 +4,8 @@ import { useEffect, useState, useRef } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
-import ReactFlow, {
+import {
+  ReactFlow,
   Controls,
   Background,
   useNodesState,
@@ -14,8 +15,8 @@ import ReactFlow, {
   Edge,
   Node,
   MarkerType,
-} from 'reactflow';
-import 'reactflow/dist/style.css';
+} from '@xyflow/react';
+import '@xyflow/react/dist/style.css';
 import { PageHeader } from '@/components/shell/page-header';
 import { Button } from '@/components/ui/button';
 import { api } from '@/lib/api';
@@ -36,6 +37,23 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
+
+type WorkflowBlockConfig = {
+  title?: string;
+  retryPolicy?: { maxAttempts: number; delaySeconds: number };
+  condition?: { field?: string; operator?: string; value?: string | number };
+  responsible?: { type?: string; role?: string };
+  url?: string;
+  method?: string;
+  body?: string;
+};
+
+type WorkflowNode = Node<{
+  label?: string;
+  blockType?: string;
+  nodeType?: string;
+  config?: WorkflowBlockConfig;
+}>;
 
 // Standard block types library
 const BLOCKS_CATALOG = [
@@ -73,10 +91,10 @@ export default function WorkflowBuilder() {
   const [module, setModule] = useState('INDICATORS');
   const [category, setCategory] = useState('NOTIFICATION');
 
-  const [nodes, setNodes, onNodesChange] = useNodesState([]);
-  const [edges, setEdges, onEdgesChange] = useEdgesState([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<WorkflowNode>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
-  const [selectedNode, setSelectedNode] = useState<Node | null>(null);
+  const [selectedNode, setSelectedNode] = useState<WorkflowNode | null>(null);
   const [selectedEdge, setSelectedEdge] = useState<Edge | null>(null);
 
   const [validationErrors, setValidationErrors] = useState<any[]>([]);
@@ -122,7 +140,7 @@ export default function WorkflowBuilder() {
   };
 
   // Node selected handler
-  const onNodeClick = (_: any, node: Node) => {
+  const onNodeClick = (_: React.MouseEvent, node: WorkflowNode) => {
     setSelectedNode(node);
     setSelectedEdge(null);
   };
@@ -135,7 +153,7 @@ export default function WorkflowBuilder() {
   // Insert block into canvas
   const handleAddBlock = (block: typeof BLOCKS_CATALOG[number]) => {
     const id = `${block.type.toLowerCase()}-${Date.now().toString().slice(-4)}`;
-    const newNode: Node = {
+    const newNode: WorkflowNode = {
       id,
       type: 'default',
       data: {
@@ -164,7 +182,7 @@ export default function WorkflowBuilder() {
   };
 
   // Update node config details from right sidebar
-  const handleUpdateNodeConfig = (updatedConfig: any) => {
+  const handleUpdateNodeConfig = (updatedConfig: WorkflowBlockConfig) => {
     if (!selectedNode) return;
     setNodes((nds) =>
       nds.map((n) => {
